@@ -1,28 +1,32 @@
+# CAUTION:
+this is _heavily_ AI assisted, almost everything except for the original status bar has been assisted with AI, this is therefore completely your responsibility to run: I'll be honest here: I have no idea what half of this code does, and therefore you need to run it with a lot of caution, I run all of this code personally on my machines, but you can still expect a ton of issues. Thank you :)
+
 # gentoolarp-shell
 
-A desktop shell for Hyprland, built with Quickshell, at home on Gentoo and Exherbo. There is one bar, and
+A desktop shell for Hyprland, built with Quickshell, currently supports Gentoo and Exherbo officially (although you can try on anything of course, welcome to open source).
+There is one big status bar, and
 everything else grows out of it: the bar itself morphs into the app menu, the
 notification centre, the screenshot editor and so on, then settles back.
 
 ## What's in it
 
-- **Setup wizard** for the first login: theme, windows, keyboard, screens, shortcuts, apps and more
-- **Infinite canvas** by [sarodscommits](https://codeberg.org/sarodscommits/hyprland-infinite-canvas), if you want it: workspaces without edges that you pan and zoom
+- **Setup wizard** when starting it for the first time, you'll be greeted by an installer that will guide you through setting it up, this wizard can also be triggered from the settings panel after setup.
+- **Infinite canvas** by [sarodscommits](https://codeberg.org/sarodscommits/hyprland-infinite-canvas), if you want it: an infinite canvas mode that'll let you freely pan and zoom. I have not commited anything to this project myself, full credits to my wife sarods2d
 - **Bar**: workspaces, clock, system tray with an overflow folder, memory, CPU, temperature, battery and screen brightness, a live audio wave, microphone and notifications
 - **App menu** with search, most used first
 - **Notifications** with history, action buttons and do not disturb
-- **Calendar** with marked days, notes and reminders
+- **Calendar** with marked days, notes and reminders (DeepSeek actually made this :O)
 - **Media controls** for MPRIS players and mpd, with cover art and seeking
 - **Clipboard history** with image previews
 - **Screenshots**: pick a window, a monitor or a region, then crop, blur, draw and save or copy
 - **Themes**: still or live wallpapers that recolour the whole shell, and an editor to make your own from any picture or video
 - **Game mode**: no bar and no effects, while notifications, screenshots and the menus still open on top of the game
 - **Settings** window for the shell and for Hyprland, including a shortcut editor
-- **Lock screen** and **password prompt** (polkit) in the same style
+- **Lock screen** and **password prompt** (polkit) in _roughly_ the same style
 
 ## Installation
 
-On Gentoo and Exherbo, also when the system was only just installed and has nothing but a console:
+On Gentoo and Exherbo, should work even if you're on a TTY right after installing the OS:
 
     curl -fsSLO https://gitlab.com/gentoolarp-dev/gentoolarp-shell/-/raw/main/install.sh
     sh install.sh
@@ -36,7 +40,7 @@ It installs Hyprland, Quickshell, PipeWire, the fonts and everything below, swit
 elogind, puts the shell in `~/.config/quickshell` and, if there is no login screen, has the desktop
 start when you log in on the first console (`--no-login` leaves that out). A `~/.config/quickshell`
 that is there already is renamed, not overwritten. Restart, log in, and the setup wizard opens.
-It handles OpenRC, dinit and systemd. The kernel is up to you: it needs a driver for your graphics
+It handles OpenRC, dinit and systemd. The kernel is up to you, it needs a driver for your graphics
 card. NVIDIA cards start on nouveau, since NVIDIA's own driver has to match your kernel.
 
 **Gentoo**: most of it comes from Gentoo's binary packages, if they are set up. It adds the `guru` and
@@ -138,12 +142,12 @@ A laptop's own screen works right away. Most external monitors can be controlled
 too (DDC/CI, sometimes a switch in the monitor's menu), but need your permission first.
 The wizard can do this for you, or by hand:
 
-As root (`sudo` or `doas`):
+As root (`doas` or `sudo`):
 
-    sudo cp ~/.config/quickshell/udev/70-gentoolarp-shell-brightness.rules /etc/udev/rules.d/
-    sudo modprobe i2c-dev
-    sudo udevadm control --reload
-    sudo udevadm trigger -c add -s i2c-dev
+    doas cp ~/.config/quickshell/udev/70-gentoolarp-shell-brightness.rules /etc/udev/rules.d/
+    doas modprobe i2c-dev
+    doas udevadm control --reload
+    doas udevadm trigger -c add -s i2c-dev
 
 This lets programs run by whoever is logged in at the computer use the graphics
 card's I2C buses. The dot appears on the bar a few seconds later. It needs
@@ -275,6 +279,8 @@ means its sensor wasn't found; please open an issue with the output of
 No brightness dot on the bar? `qs ipc call brightness get` answers `no access` when the
 permission above is missing, and `none` when no screen can be controlled.
 
+_small note: this is currently a pre-release version uploaded for me to test, the code is here so do whatever you want with it, but again this is a prerelease version so it probably will not work._
+
 ## Licence
 
 GPL 2.0, see `LICENSE`. The infinite canvas is sarodscommits' work
@@ -285,3 +291,5 @@ used under its own [terms](https://www.gentoo.org/inside-gentoo/foundation/name-
 The Exherbo zebrapig (`exherbo-logo.png`, `exherbo-zebrapig.png`) is © 2008 Ida Jensen, after a drawing by
 Christel Dahlskjaer, under [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/); the first is cropped from it.
 The packages in `exherbo/` started from ones by Exherbo's contributors, who are named in each file.
+
+
