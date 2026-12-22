@@ -1,5 +1,5 @@
 # CAUTION:
-this is _heavily_ AI assisted, almost everything except for the original status bar has been assisted with AI, this is therefore completely your responsibility to run: I'll be honest here: I have no idea what half of this code does, and therefore you need to run it with a lot of caution, I run all of this code personally on my machines, but you can still expect a ton of issues. Thank you :)
+this is _heavily_ AI assisted, almost everything except for the original status bar has been assisted with AI, this is therefore completely your responsibility to run. I'll be honest here: I have no idea what half of this code does, and therefore you need to run it with that info in mind, I run all of this code personally on my machines, but you can still expect a ton of issues. Thank you :)
 
 # gentoolarp-shell
 
