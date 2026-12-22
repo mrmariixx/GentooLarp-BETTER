@@ -1,0 +1,19 @@
+# Copyright 2026 Lisa Carrier <lisa-carrier@clever-cloud.com>
+# Distributed under the terms of the GNU General Public License v2
+
+require github [ user='hyprwm' tag=v${PV} ] cmake
+
+SUMMARY="A C++ library implementing the hyprwire wire protocol"
+HOMEPAGE="https://github.com/hyprwm/hyprwire"
+
+LICENCES="BSD-3"
+SLOT="0"
+PLATFORMS="~amd64"
+MYOPTIONS=""
+
+DEPENDENCIES="
+    build+run:
+        dev-libs/hyprutils[>=0.9.0]
+        dev-libs/libffi:=
+        dev-libs/pugixml
+"

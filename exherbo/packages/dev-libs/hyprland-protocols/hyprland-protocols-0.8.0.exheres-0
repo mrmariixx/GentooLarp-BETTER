@@ -1,0 +1,18 @@
+# Copyright 2026 Lisa Carrier <lisa.carrier@clever-cloud.com>
+# Distributed under the terms of the GNU General Public License v2
+
+require github [ user='hyprwm' tag=v${PV} ] cmake
+
+SUMMARY="Wayland protocol extensions for Hyprland"
+LICENCES="BSD-3"
+SLOT="0"
+PLATFORMS="~amd64"
+
+MYOPTIONS=""
+DEPENDENCIES=""
+
+# puts the prefix in front of the data folder itself, in the .pc file
+CMAKE_SRC_CONFIGURE_PARAMS=(
+    -DCMAKE_INSTALL_PREFIX:PATH=/usr
+    -DCMAKE_INSTALL_DATADIR:PATH=share
+)

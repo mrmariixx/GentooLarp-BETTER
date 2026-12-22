@@ -1,0 +1,19 @@
+# Copyright 2026 gentoolarp-shell contributors
+# Distributed under the terms of the GNU General Public License v2
+
+require github [ user='atx' tag=v${PV} ] meson
+
+SUMMARY="xdotool type for Wayland"
+
+LICENCES="MIT"
+SLOT="0"
+PLATFORMS="~amd64"
+MYOPTIONS=""
+
+DEPENDENCIES="
+    build:
+        virtual/pkg-config
+    build+run:
+        sys-libs/wayland
+        x11-libs/libxkbcommon
+"

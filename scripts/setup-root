@@ -1,0 +1,82 @@
+#!/bin/sh
+# Run by the setup wizard through pkexec, after asking for a password:
+#   brightness   lets whoever sits at the computer change external monitors' brightness
+#   input        puts the user in the input group, which the infinite canvas needs to see
+#                its mouse gestures (programs of that user can then read keyboard and mouse)
+#   packages p…  installs these with the distribution's package manager;
+#                --accept=PACKAGE=LICENCE first, for a proprietary one whose terms were accepted;
+#                --use=PACKAGE=FLAG for one that has to be built with something;
+#                --lean to leave out what they only recommend, where the distribution has that
+set -eu
+PATH=/usr/sbin:/usr/bin:/sbin:/bin:/usr/host/bin
+export PATH
+[ "$(id -u)" = 0 ] || { echo "needs root" >&2; exit 1; }
+shell=$(dirname "$(dirname "$(readlink -f "$0")")")
+
+if [ "${1:-}" = packages ]; then
+	shift
+	[ $# -gt 0 ] || exit 1
+	terms= uses= lean=
+	while :; do
+		case ${1:-} in
+		--accept=www-client/google-chrome=google-chrome | --accept=www-client/vivaldi=Vivaldi)
+			terms="$terms ${1#--accept=}"
+			shift
+			;;
+		--use=media-video/ffmpeg=nvenc | --use=media-video/ffmpeg=vaapi | --use=media-libs/libva=wayland | \
+			--use=media/ffmpeg=nvenc | --use=media/ffmpeg=vaapi | --use=x11-libs/libva=wayland)
+			uses="$uses ${1#--use=}"
+			shift
+			;;
+		--lean)
+			lean=--lean
+			shift
+			;;
+		*) break ;;
+		esac
+	done
+	[ $# -gt 0 ] || exit 1
+	for p; do
+		case $p in
+		-* | *[!a-zA-Z0-9/_.+-]*) echo "not a package: $p" >&2; exit 1 ;;
+		esac
+	done
+	distro=$(. /etc/os-release; echo "$ID ${ID_LIKE:-}")
+	case " $distro " in
+	*" gentoo "*)
+		# Portage remembers accepted licences and build options per package, for updates too
+		remember() {
+			line="${2%=*} ${2##*=}" file=/etc/portage/$1
+			[ -f "$file" ] || { mkdir -p "$file"; file=$file/gentoolarp-shell; }
+			grep -qsxF "$line" "$file" || echo "$line" >>"$file"
+		}
+		for t in $terms; do remember package.license "$t"; done
+		for u in $uses; do remember package.use "$u"; done
+		binary=
+		[ -e /etc/portage/binrepos.conf ] && binary="--getbinpkg=y --binpkg-respect-use=y"
+		exec emerge --ask=n --noreplace ${uses:+--changed-use} --autounmask=n --color=n --nospinner --quiet-build=y $binary "$@" </dev/null
+		;;
+	*" exherbo "*)
+		for u in $uses; do set -- "--with=$u" "$@"; done
+		exec python3 "$shell/install/cave.py" $lean "$@" </dev/null 2>&1
+		;;
+	*) echo "don't know how to install packages here" >&2; exit 1 ;;
+	esac
+fi
+
+for what; do
+	case $what in
+	brightness)
+		mkdir -p /etc/udev/rules.d
+		install -m 644 -o root -g root "$shell/udev/70-gentoolarp-shell-brightness.rules" /etc/udev/rules.d/
+		modprobe i2c-dev || true
+		udevadm control --reload
+		udevadm trigger -c add -s i2c-dev
+		;;
+	input)
+		user=$(id -nu "${PKEXEC_UID:?run me with pkexec}")
+		usermod -aG input "$user"
+		;;
+	*) echo "don't know $what" >&2; exit 1 ;;
+	esac
+done

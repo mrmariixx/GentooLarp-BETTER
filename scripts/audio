@@ -1,0 +1,31 @@
+#!/bin/sh
+# Sound for systems without systemd, where nothing else starts PipeWire: starts what isn't
+# running yet. hypr/gentoolarp-shell.lua runs it at login, before the bar, which wants it there.
+[ -d /run/systemd/system ] && exit 0
+command -v pipewire >/dev/null 2>&1 || exit 0
+running() {
+	for process in /proc/[0-9]*; do
+		[ -O "$process" ] && [ "$(cat "$process/comm" 2>/dev/null)" = "$1" ] && return 0
+	done
+	return 1
+}
+ready() { [ -S "${PIPEWIRE_RUNTIME_DIR:-$XDG_RUNTIME_DIR}/pipewire-0" ]; }
+# until it is there, for so many tenths of a second
+await() {
+	tenths=$1
+	while [ "$tenths" -gt 0 ] && ! ready; do
+		sleep 0.1
+		tenths=$((tenths - 1))
+	done
+}
+# hyprland.lua may be about to start it in a way of its own
+if grep -qsE '^[^-]*(pipewire|wireplumber)' "${XDG_CONFIG_HOME:-$HOME/.config}"/hypr/*.lua; then await 20; fi
+if ! running pipewire; then
+	setsid pipewire >/dev/null 2>&1 &
+	await 30
+	# PipeWire can be set up to start the other two itself
+	sleep 0.3
+fi
+for name in wireplumber pipewire-pulse; do
+	running "$name" || { setsid "$name" >/dev/null 2>&1 & }
+done

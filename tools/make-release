@@ -1,0 +1,54 @@
+#!/bin/sh
+# Copies the parts of this folder that make up the public shell into a clean folder:
+#   tools/make-release [target]      (default: ~/gentoolarp-shell)
+# The target has to be new, empty or an earlier release; its .git is left alone.
+# Personal files (config.json, the current colours, other programs that live here) stay behind.
+set -eu
+src=$(dirname "$(dirname "$(readlink -f "$0")")")
+out=${1:-$HOME/gentoolarp-shell}
+if [ -d "$out" ] && [ -n "$(ls -A "$out")" ] && [ ! -f "$out/.gentoolarp-shell-release" ]; then
+	echo "$out isn't empty and isn't an earlier release" >&2
+	exit 1
+fi
+mkdir -p "$out"
+out=$(cd "$out" && pwd)
+cd "$src"
+
+# every component in qmldir, plus the programs and data next to them
+files="qmldir shell.qml settings.qml setup.qml wallpaper.qml lock.qml polkit.qml SettingsFile.js setup.py clipboard.py sysinfo.py admin.py brightness.py udev/70-gentoolarp-shell-brightness.rules cava.conf
+	gentoo-logo.png exherbo-logo.png exherbo-zebrapig.png install.sh README.md LICENSE scripts/lock scripts/screenshot scripts/tray-park.sh scripts/open scripts/setup-root scripts/session scripts/audio
+	theme-picker/themes.py theme-picker/player.py theme-picker/terminals.py theme-picker/palette.py hypr/gentoolarp-shell.lua hypr/motion.lua hypr/gamemode.lua hypr/shell-settings-pre.lua
+	shaders/wallfade.frag shaders/wallfade.frag.qsb
+	shaders/lightball.frag shaders/lightball.frag.qsb
+	media/canvas.webm media/devil.png patches/infinite-canvas.patch patches/yin.patch shaders/juice.frag shaders/juice.frag.qsb shaders/wheel.frag shaders/wheel.frag.qsb shaders/bubble.frag shaders/bubble.frag.qsb
+	shaders/setupglow.frag shaders/setupglow.frag.qsb
+	shaders/glowdot.frag shaders/glowdot.frag.qsb tools/make-release"
+for f in $(awk '{ print $NF }' qmldir) $files; do
+	mkdir -p "$out/$(dirname "$f")"
+	cp -p "$f" "$out/$f"
+done
+# with the wallpapers
+for t in themes/*/*; do
+	case $t in *.js) continue ;; esac
+	mkdir -p "$out/$(dirname "$t")"
+	cp -p "$t" "$out/$t"
+done
+
+# the installer, and Exherbo's repository
+rm -rf "$out/install" "$out/exherbo"
+mkdir -p "$out/install"
+cp -p install/*.sh install/cave.py "$out/install/"
+cp -Rp exherbo "$out/exherbo"
+
+# earlier releases carried a copy of the infinite canvas; the wizard fetches it from its author now
+rm -rf "$out/canvas"
+
+cp themes/green/colors.json "$out/colors.json"
+printf 'config.json\n__pycache__/\n*.so\n' > "$out/.gitignore"
+touch "$out/.gentoolarp-shell-release"
+
+if grep -rnI --exclude-dir=.git --exclude=make-release "$HOME" "$out"; then
+	echo "^ your home folder is mentioned in the files above" >&2
+	exit 1
+fi
+echo "Release in $out"

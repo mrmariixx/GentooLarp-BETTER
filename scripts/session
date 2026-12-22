@@ -1,0 +1,18 @@
+#!/bin/sh
+# Starts the desktop from a login on the console. The installer has the login shell's profile
+# source this on the first console; it comes back there when Hyprland can't start.
+export XDG_SESSION_TYPE=wayland XDG_CURRENT_DESKTOP=Hyprland
+session_log=${XDG_STATE_HOME:-$HOME/.local/state}/gentoolarp-shell/session.log
+mkdir -p "$(dirname "$session_log")"
+if command -v start-hyprland >/dev/null 2>&1; then session_start=start-hyprland; else session_start=Hyprland; fi
+
+session_since=$(date +%s)
+if [ -n "$DBUS_SESSION_BUS_ADDRESS" ] || [ -S "$XDG_RUNTIME_DIR/bus" ]; then
+	"$session_start" >"$session_log" 2>&1
+else
+	dbus-run-session -- "$session_start" >"$session_log" 2>&1
+fi
+# logged out; but after a few seconds it is rather that it didn't work
+if [ $(($(date +%s) - session_since)) -ge 10 ]; then exit 0; fi
+echo "The desktop didn't start. What it said is in $session_log, the end of it:"
+tail -n 15 "$session_log"

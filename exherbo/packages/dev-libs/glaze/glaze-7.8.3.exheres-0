@@ -1,0 +1,15 @@
+# Copyright 2025 Łukasz P. Michalik <lpmichalik@googlemail.com>
+# Distributed under the terms of the GNU General Public License v2
+
+require github [ user='stephenberry' tag=v${PV} ] cmake
+SUMMARY="One of the fastest JSON libraries in the world. Glaze reads and writes from object memory, simplifying interfaces and offering incredible performance."
+LICENCES="MIT"
+SLOT="0"
+PLATFORMS="~amd64"
+MYOPTIONS=""
+
+DEPENDENCIES="
+"
+
+CMAKE_SRC_CONFIGURE_PARAMS=(-Dglaze_DEVELOPER_MODE=No)
+

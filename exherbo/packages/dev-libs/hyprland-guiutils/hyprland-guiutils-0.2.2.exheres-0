@@ -1,0 +1,28 @@
+# Copyright 2026 gentoolarp-shell contributors
+# Distributed under the terms of the GNU General Public License v2
+
+require github [ user='hyprwm' tag=v${PV} ] cmake
+
+SUMMARY="Dialogs and other small windows used by Hyprland"
+
+LICENCES="BSD-3"
+SLOT="0"
+PLATFORMS="~amd64"
+MYOPTIONS=""
+
+DEPENDENCIES="
+    build:
+        virtual/pkg-config
+    build+run:
+        dev-libs/hyprlang[>=0.6.0]
+        dev-libs/hyprtoolkit[>=0.4.0]
+        dev-libs/hyprutils[>=0.10.2]
+        x11-dri/libdrm
+        x11-libs/libxkbcommon
+        x11-libs/pixman:1
+    run:
+        !dev-libs/hyprland-qtutils [[
+            description = [ The older version of the same dialogs ]
+            resolution = uninstall-blocked-after
+        ]]
+"

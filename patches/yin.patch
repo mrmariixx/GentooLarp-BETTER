@@ -1,0 +1,885 @@
+diff --git a/client/IPC_Client.cpp b/client/IPC_Client.cpp
+index c7c2728..509dec6 100644
+--- a/client/IPC_Client.cpp
++++ b/client/IPC_Client.cpp
+@@ -7,7 +7,7 @@
+ #include <unistd.h>
+ 
+ void IPC::clientConnect() {
+-  const char *SOCKET_PATH = "/tmp/yin";
++  const std::string path = socketPath();
+   m_clientFd = socket(AF_UNIX, SOCK_STREAM, 0);
+   if (m_clientFd == -1) {
+     throw std::runtime_error(
+@@ -15,7 +15,7 @@ void IPC::clientConnect() {
+   }
+   sockaddr_un addr{};
+   addr.sun_family = AF_UNIX;
+-  strncpy(addr.sun_path, SOCKET_PATH, sizeof(addr.sun_path) - 1);
++  strncpy(addr.sun_path, path.c_str(), sizeof(addr.sun_path) - 1);
+ 
+   if (connect(m_clientFd, reinterpret_cast<sockaddr *>(&addr), sizeof(addr)) ==
+       -1)
+diff --git a/client/main.cpp b/client/main.cpp
+index 9762eae..c52cc13 100644
+--- a/client/main.cpp
++++ b/client/main.cpp
+@@ -109,39 +109,15 @@ void PlayPauseWallpaper(bool play) {
+   ipc.clientConnect();
+   ipc.clientWrite(payload.data(), payload.size());
+ }
+-std::string getCachePath(u32 width, u32 height, const std::string &path) {
+-  // don't cache image files
+-  std::filesystem::path input_path(path);
+-  if (input_path.extension() != ".mp4" && input_path.extension() != ".mkv") {
+-    return std::filesystem::absolute(path).string();
+-  }
+-
+-  std::string cache_name = std::to_string(width) + "x" +
+-                           std::to_string(height) + "_" +
+-                           input_path.filename().string();
+-  const char *home = std::getenv("HOME");
+-  if (!home)
+-    throw std::runtime_error("HOME environment variable not set");
+-
+-  std::filesystem::path cache_dir =
+-      std::filesystem::path(home) / ".cache" / "yin";
+-
+-  std::filesystem::create_directories(cache_dir);
+-
+-  return (cache_dir / cache_name).string();
+-}
+ void setWallpaper() {
+   u32 width, height;
+   getMonitorDimensions(width, height);
+ 
+-  // cache video
+-  auto cachePath = getCachePath(width, height, args.img_path.value());
+-  if (!std::filesystem::exists(cachePath)) {
+-    cacheVideo(args.img_path.value(), cachePath, width, height);
+-  }
++  // the daemon plays any size as it is, so there is no resized copy to make
++  auto path = std::filesystem::absolute(args.img_path.value()).string();
+   Message message = SetWallpaperMessage{.monitor = args.monitor,
+                                         .transition = args.transition,
+-                                        .imgPath = cachePath};
++                                        .imgPath = path};
+   auto payload = SerializeMessage(message);
+ 
+   // reset connection for fresh message
+diff --git a/daemon/Cuda.hpp b/daemon/Cuda.hpp
+new file mode 100644
+index 0000000..6d7ce04
+--- /dev/null
++++ b/daemon/Cuda.hpp
+@@ -0,0 +1,17 @@
++#pragma once
++// CUDA as the graphics driver brings it. Its functions are looked up when yin runs, and their
++// declarations come from nv-codec-headers, so building doesn't take NVIDIA's CUDA toolkit.
++#ifdef ENABLE_CUDA
++#include <cstdlib>
++#include <ffnvcodec/dynlink_loader.h>
++extern "C" {
++#include <libavutil/hwcontext.h>
++#include <libavutil/hwcontext_cuda.h>
++}
++
++// nullptr when there is no driver for it
++CudaFunctions *cuda();
++// One decoding device for all monitors and wallpapers; every new one takes a lot of memory
++AVBufferRef *cudaDevice();
++void makeCudaCurrent();
++#endif
+diff --git a/daemon/Daemon.cpp b/daemon/Daemon.cpp
+index 444f899..254d44b 100644
+--- a/daemon/Daemon.cpp
++++ b/daemon/Daemon.cpp
+@@ -5,7 +5,9 @@
+ #include "shared/utils.hpp"
+ #include "wlr-layer-shell-unstable-v1-client-protocol.h"
+ #include <EGL/egl.h>
++#include <algorithm>
+ #include <cassert>
++#include <chrono>
+ #include <cstdlib>
+ #include <cstring>
+ #include <memory>
+@@ -29,7 +31,11 @@ static void handle_global(void *data, struct wl_registry *registry,
+ }
+ 
+ static void handle_global_remove(void *data, struct wl_registry *registry,
+-                                 uint32_t name) {}
++                                 uint32_t name) {
++  for (auto &monitor : static_cast<Daemon *>(data)->m_monitors)
++    if (monitor->m_waylandName == name)
++      monitor->unplug();
++}
+ 
+ static const struct wl_registry_listener registry_listener = {
+     .global = handle_global,
+@@ -78,6 +84,7 @@ void Daemon::bindGlobal(struct wl_registry *registry, uint32_t name,
+     auto wl_output = static_cast<struct wl_output *>(
+         wl_registry_bind(registry, name, &wl_output_interface, 4));
+     auto monitor = std::make_unique<Monitor>(wl_output, *this);
++    monitor->m_waylandName = name;
+     m_monitors.push_back(std::move(monitor));
+   }
+   if (std::strcmp(interface, wp_fractional_scale_manager_v1_interface.name) ==
+@@ -109,10 +116,25 @@ void Daemon::run() {
+   fds[1].fd = ipc.m_serverFd;
+   fds[1].events = POLLIN;
+   while (true) {
+-    {
+-      wl_display_flush(m_waylandDisplay);
++    // drawing can have read events for us along with its own
++    wl_display_dispatch_pending(m_waylandDisplay);
++    auto now = std::chrono::steady_clock::now();
++    int timeout = -1;
++    for (auto &monitor : m_monitors) {
++      if (monitor->m_wake && *monitor->m_wake <= now)
++        monitor->wake();
++      if (!monitor->isPlaying())
++        continue;
++      int left = 1000;
++      if (monitor->m_wake)
++        left = std::chrono::ceil<std::chrono::milliseconds>(*monitor->m_wake -
++                                                            now)
++                   .count();
++      timeout = timeout < 0 ? left : std::min(timeout, left);
+     }
+-    int _ = poll(fds, 2, -1);
++    wl_display_flush(m_waylandDisplay);
++    if (poll(fds, 2, timeout) < 0)
++      continue;
+     if ((fds[0].revents & POLLIN) != 0) {
+       wl_display_dispatch(m_waylandDisplay);
+     }
+diff --git a/daemon/IPC_Server.cpp b/daemon/IPC_Server.cpp
+index 3770e52..30d246b 100644
+--- a/daemon/IPC_Server.cpp
++++ b/daemon/IPC_Server.cpp
+@@ -11,8 +11,8 @@
+ #include <variant>
+ 
+ void IPC::serverCreate() {
+-  constexpr const char *SOCKET_PATH = "/tmp/yin";
+-  unlink(SOCKET_PATH);
++  const std::string path = socketPath();
++  unlink(path.c_str());
+   m_serverFd = socket(AF_UNIX, SOCK_STREAM, 0);
+   if (m_serverFd == -1) {
+     throw std::runtime_error("Could not start IPC server");
+@@ -20,7 +20,7 @@ void IPC::serverCreate() {
+ 
+   sockaddr_un addr{};
+   addr.sun_family = AF_UNIX;
+-  strncpy(addr.sun_path, SOCKET_PATH, sizeof(addr.sun_path) - 1);
++  strncpy(addr.sun_path, path.c_str(), sizeof(addr.sun_path) - 1);
+ 
+   if (bind(m_serverFd, reinterpret_cast<sockaddr *>(&addr), sizeof(addr)) ==
+       -1) {
+@@ -59,6 +59,10 @@ void IPC::serverAccept(Daemon &daemon) {
+       auto mes = std::get<SetWallpaperMessage>(message);
+ 
+       auto monitor = daemonFindMonitor(daemon, mes.monitor);
++      if (monitor == nullptr) {
++        close(client);
++        return;
++      }
+       auto error = monitor->setWallpaper(mes.imgPath, mes.transition);
+ 
+ 
+@@ -74,10 +78,18 @@ void IPC::serverAccept(Daemon &daemon) {
+     } else if (std::holds_alternative<PlayPauseMessage>(message)) {
+       auto mes = std::get<PlayPauseMessage>(message);
+       auto monitor = daemonFindMonitor(daemon, mes.monitor);
++      if (monitor == nullptr) {
++        close(client);
++        return;
++      }
+       monitor->setPlayPause(mes.play);
+     } else if (std::holds_alternative<RestoreMessage>(message)) {
+       auto mes = std::get<RestoreMessage>(message);
+       auto monitor = daemonFindMonitor(daemon, mes.monitor);
++      if (monitor == nullptr) {
++        close(client);
++        return;
++      }
+       auto error = monitor->restoreWallpaper();
+       if (error == BadVideo) {
+         write(client, bad_video_message, std::strlen(bad_video_message));
+diff --git a/daemon/Monitor.cpp b/daemon/Monitor.cpp
+index 9de9df1..e32fe43 100644
+--- a/daemon/Monitor.cpp
++++ b/daemon/Monitor.cpp
+@@ -10,6 +10,7 @@
+ #include <algorithm>
+ #include <cassert>
+ #include <chrono>
++#include <cmath>
+ #include <cstdint>
+ #include <drm/drm_fourcc.h>
+ #include <filesystem>
+@@ -30,10 +31,6 @@
+ #include <wayland-egl-core.h>
+ #include <wayland-egl.h>
+ 
+-#ifdef ENABLE_CUDA
+-#include <cuda.h>
+-#endif
+-
+ static void output_done(void *data, struct wl_output *wl_output) {
+   auto monitor = static_cast<Monitor *>(data);
+   if (monitor->getLayerSurface() == nullptr)
+@@ -215,7 +212,8 @@ void Monitor::resizeEGL() {
+                          static_cast<int>(m_bufferHeight), 0, 0);
+   }
+ 
+-  if (m_eglSurface == EGL_NO_SURFACE) {
++  bool fresh = m_eglSurface == EGL_NO_SURFACE;
++  if (fresh) {
+     m_eglSurface = eglCreateWindowSurface(
+         m_daemon.m_eglDisplay, m_daemon.m_eglConfig,
+         reinterpret_cast<EGLNativeWindowType>(m_eglWindow), nullptr);
+@@ -228,6 +226,9 @@ void Monitor::resizeEGL() {
+                      m_daemon.m_eglContext) != EGL_TRUE) {
+     throw std::runtime_error("eglMakeCurrent failed during resize");
+   }
++  // frame callbacks set the pace; waiting here would hold up the other monitors
++  if (fresh)
++    eglSwapInterval(m_daemon.m_eglDisplay, 0);
+   glViewport(0, 0, static_cast<GLsizei>(m_bufferWidth),
+              static_cast<GLsizei>(m_bufferHeight));
+ 
+@@ -237,6 +238,25 @@ void Monitor::resizeEGL() {
+   }
+ }
+ 
++// Wallpapers fill the screen; what sticks out is cut off, not squeezed in
++void Monitor::coverScreen() {
++  const auto *frame = m_wallpaper ? m_wallpaper->m_frame : nullptr;
++  double width = m_bufferWidth, height = m_bufferHeight;
++  if (frame != nullptr && frame->width > 0 && frame->height > 0) {
++    double shape = static_cast<double>(frame->width) / frame->height;
++    if (frame->sample_aspect_ratio.num > 0 &&
++        frame->sample_aspect_ratio.den > 0)
++      shape *= av_q2d(frame->sample_aspect_ratio);
++    if (shape * height > width)
++      width = std::round(shape * height);
++    else
++      height = std::round(width / shape);
++  }
++  glViewport(static_cast<GLint>((m_bufferWidth - width) / 2),
++             static_cast<GLint>((m_bufferHeight - height) / 2),
++             static_cast<GLsizei>(width), static_cast<GLsizei>(height));
++}
++
+ void Monitor::render() {
+   if (eglMakeCurrent(m_daemon.m_eglDisplay, m_eglSurface, m_eglSurface,
+                      m_daemon.m_eglContext) != EGL_TRUE) {
+@@ -329,6 +349,7 @@ void Monitor::resumeTransition() {
+   glUniform1f(glGetUniformLocation(transition, "progress"), progress);
+   glViewport(0, 0, static_cast<GLsizei>(m_bufferWidth),
+              static_cast<GLsizei>(m_bufferHeight));
++  coverScreen();
+   m_daemon.glBindVertexArray(m_VAO);
+   glClear(GL_COLOR_BUFFER_BIT);
+   glDrawElements(GL_TRIANGLES, 6, GL_UNSIGNED_INT, 0);
+@@ -347,33 +368,32 @@ void Monitor::resumeTransition() {
+   }
+ }
+ 
+-void Monitor::stageNV12Buffers(u32 width, u32 height) {
+-
+-  // do not reset m_textures when we are not rendering into it, or VAAPI ->
+-  // Software transitions will be broken
+-  if (!m_renderIntoTempTexture) {
+-    glBindTexture(GL_TEXTURE_2D, m_textures[0]);
+-    glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, width, height, 0, GL_RED,
+-                 GL_UNSIGNED_BYTE, nullptr);
+-    glBindTexture(GL_TEXTURE_2D, m_textures[1]);
+-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RG8, width / 2, height / 2, 0, GL_RG,
+-                 GL_UNSIGNED_BYTE, nullptr);
+-  }
+-
+-  glBindTexture(GL_TEXTURE_2D, m_toTextures[0]);
+-  glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, width, height, 0, GL_RED,
+-               GL_UNSIGNED_BYTE, nullptr);
+-  glBindTexture(GL_TEXTURE_2D, m_toTextures[1]);
+-  glTexImage2D(GL_TEXTURE_2D, 0, GL_RG8, width / 2, height / 2, 0, GL_RG,
+-               GL_UNSIGNED_BYTE, nullptr);
+-
+-  glBindTexture(GL_TEXTURE_2D, 0);
+-  if ((m_hostY.size() == static_cast<size_t>(width) * height) &&
+-      (m_hostUV.size() == static_cast<size_t>(width) * (height / 2))) {
++void Monitor::stageNV12Buffers(u32 width, u32 height, bool deep) {
++  const int set = m_renderIntoTempTexture ? 1 : 0;
++  if (m_stagedWidth[set] == width && m_stagedHeight[set] == height &&
++      m_stagedDeep[set] == deep)
+     return;
++  GLuint *textures = set ? m_toTextures : m_textures;
++#ifdef ENABLE_CUDA
++  for (auto &resource : m_cudaTextures[set]) {
++    if (resource != nullptr) {
++      makeCudaCurrent();
++      cuda()->cuGraphicsUnregisterResource(resource);
++      resource = nullptr;
++    }
+   }
+-  m_hostY.resize(static_cast<size_t>(width) * height);
+-  m_hostUV.resize(static_cast<size_t>(width) * (height / 2));
++#endif
++  glBindTexture(GL_TEXTURE_2D, textures[0]);
++  const GLenum type = deep ? GL_UNSIGNED_SHORT : GL_UNSIGNED_BYTE;
++  glTexImage2D(GL_TEXTURE_2D, 0, deep ? GL_R16 : GL_R8, width, height, 0,
++               GL_RED, type, nullptr);
++  glBindTexture(GL_TEXTURE_2D, textures[1]);
++  glTexImage2D(GL_TEXTURE_2D, 0, deep ? GL_RG16 : GL_RG8, width / 2, height / 2,
++               0, GL_RG, type, nullptr);
++  glBindTexture(GL_TEXTURE_2D, 0);
++  m_stagedWidth[set] = width;
++  m_stagedHeight[set] = height;
++  m_stagedDeep[set] = deep;
+ }
+ 
+ void Monitor::renderSoftwareNV12() {
+@@ -411,6 +431,7 @@ void Monitor::renderSoftwareNV12() {
+ 
+   if (!m_renderIntoTempTexture) {
+     glClear(GL_COLOR_BUFFER_BIT);
++    coverScreen();
+     glDrawElements(GL_TRIANGLES, 6, GL_UNSIGNED_INT, 0);
+     if (eglSwapBuffers(m_daemon.m_eglDisplay, m_eglSurface) != EGL_TRUE) {
+       std::cout << eglGetError() << std::endl;
+@@ -443,6 +464,7 @@ void Monitor::renderCUDACopy() {
+ 
+   if (!m_renderIntoTempTexture) {
+     glClear(GL_COLOR_BUFFER_BIT);
++    coverScreen();
+     glDrawElements(GL_TRIANGLES, 6, GL_UNSIGNED_INT, 0);
+ 
+     if (eglSwapBuffers(m_daemon.m_eglDisplay, m_eglSurface) != EGL_TRUE) {
+@@ -451,72 +473,97 @@ void Monitor::renderCUDACopy() {
+     }
+   }
+ }
+-void Monitor::cudaNV12GLUpload(AVFrame *frame) {
+-  int width = frame->width;
+-  int height = frame->height;
+-  stageNV12Buffers(width, height);
+-  m_wallpaper->makeCudaContextCurrent();
+-  {
++// From the decoder into our textures without leaving the graphics card
++bool Monitor::cudaCopyOnGpu(AVFrame *frame, bool deep) {
++  const int set = m_renderIntoTempTexture ? 1 : 0;
++  GLuint *textures = set ? m_toTextures : m_textures;
++  auto *resources = m_cudaTextures[set];
++  for (int i = 0; i < 2; ++i) {
++    if (resources[i] == nullptr &&
++        cuda()->cuGraphicsGLRegisterImage(
++            &resources[i], textures[i], GL_TEXTURE_2D,
++            CU_GRAPHICS_REGISTER_FLAGS_WRITE_DISCARD) != CUDA_SUCCESS) {
++      resources[i] = nullptr;
++      return false;
++    }
++  }
++  if (cuda()->cuGraphicsMapResources(2, resources, nullptr) != CUDA_SUCCESS)
++    return false;
++  bool copied = true;
++  for (int i = 0; i < 2 && copied; ++i) {
+     CUDA_MEMCPY2D copy = {};
+     copy.srcMemoryType = CU_MEMORYTYPE_DEVICE;
+-    copy.srcDevice = reinterpret_cast<CUdeviceptr>(frame->data[0]);
+-    copy.srcPitch = frame->linesize[0];
+-
+-    copy.dstMemoryType = CU_MEMORYTYPE_HOST;
+-    copy.dstHost = m_hostY.data();
+-    copy.dstPitch = width;
++    copy.srcDevice = reinterpret_cast<CUdeviceptr>(frame->data[i]);
++    copy.srcPitch = frame->linesize[i];
++    copy.dstMemoryType = CU_MEMORYTYPE_ARRAY;
++    copy.WidthInBytes = frame->width / 2 * 2 * (deep ? 2 : 1);
++    copy.Height = i ? frame->height / 2 : frame->height;
++    copied = cuda()->cuGraphicsSubResourceGetMappedArray(
++                 &copy.dstArray, resources[i], 0, 0) == CUDA_SUCCESS &&
++             cuda()->cuMemcpy2D(&copy) == CUDA_SUCCESS;
++  }
++  cuda()->cuGraphicsUnmapResources(2, resources, nullptr);
++  return copied;
++}
+ 
+-    copy.WidthInBytes = width;
+-    copy.Height = height;
+-    CUresult res = cuMemcpy2D(&copy);
+-    if (res != CUDA_SUCCESS) {
+-      const char *errName = nullptr;
+-      const char *errStr = nullptr;
+-      cuGetErrorName(res, &errName);
+-      cuGetErrorString(res, &errStr);
+-      std::cerr << "cuMemcpy2D (Y plane) failed: "
+-                << (errName ? errName : "unknown") << " - "
+-                << (errStr ? errStr : "no description") << std::endl;
+-      throw std::runtime_error("CUDA memcopy of Y plane failed");
+-    }
+-  }
+-  {
++// The way around: through memory
++void Monitor::cudaCopyThroughMemory(AVFrame *frame, bool deep) {
++  GLuint *textures = m_renderIntoTempTexture ? m_toTextures : m_textures;
++  const int bytes = deep ? 2 : 1;
++  for (int i = 0; i < 2; ++i) {
++    const size_t pitch = static_cast<size_t>(frame->width / 2 * 2) * bytes;
++    const int rows = i ? frame->height / 2 : frame->height;
++    m_host.resize(pitch * rows);
+     CUDA_MEMCPY2D copy = {};
+     copy.srcMemoryType = CU_MEMORYTYPE_DEVICE;
+-    copy.srcDevice = reinterpret_cast<CUdeviceptr>(frame->data[1]);
+-    copy.srcPitch = frame->linesize[1];
+-    copy.dstMemoryType = CU_MEMORYTYPE_HOST; // <-- fixed
+-    copy.dstHost = m_hostUV.data();
+-    copy.dstPitch = width;
+-    copy.WidthInBytes = width;
+-    copy.Height = height / 2;
+-    CUresult res = cuMemcpy2D(&copy);
++    copy.srcDevice = reinterpret_cast<CUdeviceptr>(frame->data[i]);
++    copy.srcPitch = frame->linesize[i];
++    copy.dstMemoryType = CU_MEMORYTYPE_HOST;
++    copy.dstHost = m_host.data();
++    copy.dstPitch = pitch;
++    copy.WidthInBytes = pitch;
++    copy.Height = rows;
++    CUresult res = cuda()->cuMemcpy2D(&copy);
+     if (res != CUDA_SUCCESS) {
+-      const char *errName = nullptr;
+-      const char *errStr = nullptr;
+-      cuGetErrorName(res, &errName);
+-      cuGetErrorString(res, &errStr);
+-      std::cerr << "cuMemcpy2D (UV plane) failed: "
+-                << (errName ? errName : "unknown") << " - "
+-                << (errStr ? errStr : "no description") << std::endl;
+-      throw std::runtime_error("CUDA memcopy of UV plane failed");
++      const char *name = nullptr;
++      cuda()->cuGetErrorName(res, &name);
++      std::cerr << "cuMemcpy2D failed: " << (name ? name : "unknown")
++                << std::endl;
++      return;
+     }
++    glPixelStorei(GL_UNPACK_ALIGNMENT, bytes);
++    glBindTexture(GL_TEXTURE_2D, textures[i]);
++    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, i ? frame->width / 2 : frame->width,
++                    rows, i ? GL_RG : GL_RED,
++                    deep ? GL_UNSIGNED_SHORT : GL_UNSIGNED_BYTE, m_host.data());
++    glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+   }
+-  glBindTexture(GL_TEXTURE_2D,
+-                m_renderIntoTempTexture ? m_toTextures[0] : m_textures[0]);
+-  glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, width, height, GL_RED,
+-                  GL_UNSIGNED_BYTE, m_hostY.data());
+-
+-  glBindTexture(GL_TEXTURE_2D, m_renderIntoTempTexture == true ? m_toTextures[1]
+-                                                               : m_textures[1]);
+-  glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, width / 2, height / 2, GL_RG,
+-                  GL_UNSIGNED_BYTE, m_hostUV.data());
+-
+   glBindTexture(GL_TEXTURE_2D, 0);
+ }
++
++void Monitor::cudaNV12GLUpload(AVFrame *frame) {
++  auto format = AV_PIX_FMT_NV12;
++  if (frame->hw_frames_ctx != nullptr)
++    format = reinterpret_cast<AVHWFramesContext *>(frame->hw_frames_ctx->data)
++                 ->sw_format;
++  const bool deep = format != AV_PIX_FMT_NV12;
++  stageNV12Buffers(frame->width, frame->height, deep);
++  makeCudaCurrent();
++  if (m_cudaInterop) {
++    if (cudaCopyOnGpu(frame, deep))
++      return;
++    // e.g. the screen hangs on another graphics card than the decoder
++    std::cerr << "CUDA can't reach the textures, copying through memory"
++              << std::endl;
++    m_cudaInterop = false;
++  }
++  cudaCopyThroughMemory(frame, deep);
++}
+ #endif
+ 
+ void Monitor::renderVAAPI() {
++  // these textures get other storage below
++  m_stagedWidth[m_renderIntoTempTexture ? 1 : 0] = 0;
+   VASurfaceID va_surface = (uintptr_t)m_wallpaper->m_frame->data[3];
+   VADRMPRIMESurfaceDescriptor prime;
+   if (vaExportSurfaceHandle(m_daemon.m_vaDisplay, va_surface,
+@@ -526,7 +573,8 @@ void Monitor::renderVAAPI() {
+                             &prime) != VA_STATUS_SUCCESS) {
+     std::cout << "vaExportSurfaceHandle failed";
+   }
+-  if (prime.fourcc != VA_FOURCC_NV12) {
++  const bool deep = prime.fourcc == VA_FOURCC_P010;
++  if (prime.fourcc != VA_FOURCC_NV12 && !deep) {
+     std::cout << "export format check failed";
+     ; // we only support NV12 here
+   }
+@@ -543,7 +591,8 @@ void Monitor::renderVAAPI() {
+   m_lastTextCoordScaleY = texcoord_y1;
+ 
+   for (int i = 0; i < 2; ++i) {
+-    static const uint32_t formats[2] = {DRM_FORMAT_R8, DRM_FORMAT_GR88};
++    const uint32_t formats[2] = {deep ? DRM_FORMAT_R16 : DRM_FORMAT_R8,
++                                 deep ? DRM_FORMAT_GR1616 : DRM_FORMAT_GR88};
+ #define LAYER i
+ #define PLANE 0
+     if (prime.layers[i].drm_format != formats[i]) {
+@@ -588,6 +637,7 @@ void Monitor::renderVAAPI() {
+   if (!m_renderIntoTempTexture) {
+     // draw
+     glClear(GL_COLOR_BUFFER_BIT);
++    coverScreen();
+     m_daemon.glBindVertexArray(m_VAO);
+     glDrawElements(GL_TRIANGLES, 6, GL_UNSIGNED_INT, 0);
+ 
+@@ -629,6 +679,7 @@ Monitor::setWallpaper(std::string img_path,
+   if (error == Success) {
+     m_nextVideoFrame = std::chrono::steady_clock::now();
+     m_wallpaperID++;
++    m_wake.reset();
+     // write to history file
+     auto file_path = historyFile();
+     std::ofstream cachefile(file_path);
+@@ -643,6 +694,8 @@ Monitor::setWallpaper(std::string img_path,
+ }
+ 
+ void Monitor::nextFrame() {
++  if (m_waylandSurface == nullptr)
++    return;
+   auto *cb = wl_surface_frame(m_waylandSurface);
+   auto cbData = new FrameCallbackData{this, m_wallpaperID};
+   wl_callback_add_listener(cb, &frame_listener, cbData);
+@@ -668,9 +721,29 @@ void Monitor::onFrame(u32 scheduledID) {
+   if ((m_wallpaper->m_isSingleFrame && m_transitionState == nullptr) ||
+       m_wallpaperPlaying == false)
+     return;
++  // a little early, for the callback comes with a refresh of the screen
++  constexpr auto lead = std::chrono::milliseconds(8);
++  if (m_transitionState == nullptr &&
++      m_nextVideoFrame - std::chrono::steady_clock::now() > 2 * lead) {
++    m_wake = m_nextVideoFrame - lead;
++    return;
++  }
+   nextFrame();
+ }
+ 
++void Monitor::wake() {
++  m_wake.reset();
++  if (m_wallpaper != nullptr && m_wallpaperPlaying)
++    nextFrame();
++}
++
++// The monitor is gone. One that comes back is a new output
++void Monitor::unplug() {
++  m_name.clear();
++  m_wake.reset();
++  m_wallpaper = nullptr;
++}
++
+ void Monitor::onScaleChanged() {
+ 
+   if (m_waylandSurface == nullptr || m_layerSurface == nullptr)
+@@ -823,6 +896,8 @@ void Monitor::compileTransitionShaders(u32 vertexShader) {
+ }
+ 
+ void Monitor::setPlayPause(bool play) {
++  if (m_wallpaper == nullptr)
++    return;
+   if (play && !m_wallpaperPlaying) {
+     m_nextVideoFrame =
+         std::chrono::steady_clock::now() + m_wallpaper->m_frameDuration;
+diff --git a/daemon/Monitor.hpp b/daemon/Monitor.hpp
+index aa9d48a..872f1e5 100644
+--- a/daemon/Monitor.hpp
++++ b/daemon/Monitor.hpp
+@@ -1,5 +1,6 @@
+ #pragma once
+ #include "daemon/Buffer.hpp"
++#include "daemon/Cuda.hpp"
+ #include "daemon/Daemon.hpp"
+ #include "daemon/Wallpaper.hpp"
+ #include "fractional-scale-v1-client-protocol.h"
+@@ -47,6 +48,15 @@ public:
+   WallpaperBindError restoreWallpaper();
+   void setupGl();
+   void onFrame(u32 scheduledID);
++  // Between two frames of a video the daemon sleeps instead of asking the
++  // compositor for a callback at every refresh of the screen
++  std::optional<std::chrono::steady_clock::time_point> m_wake;
++  bool isPlaying() const {
++    return m_wallpaper != nullptr && m_wallpaperPlaying &&
++           !m_wallpaper->m_isSingleFrame;
++  }
++  void wake();
++  void unplug();
+   void onScaleChanged();
+   bool m_glSetup = false;
+   void setPlayPause(bool play);
+@@ -59,7 +69,10 @@ private:
+   wp_fractional_scale_v1 *m_fractionalScale = nullptr;
+   wp_viewport *m_viewport = nullptr;
+   wl_output *m_waylandOutput = nullptr;
+-  u32 m_waylandName;
++public:
++  u32 m_waylandName = 0;
++
++private:
+   wl_egl_window *m_eglWindow = nullptr;
+   EGLSurface m_eglSurface = EGL_NO_SURFACE;
+   std::unique_ptr<Wallpaper> m_wallpaper = nullptr;
+@@ -68,7 +81,17 @@ private:
+   void setBufferSize();
+   std::filesystem::path historyFile();
+   void cudaNV12GLUpload(AVFrame *frame);
+-  void stageNV12Buffers(u32 width, u32 height);
++  void stageNV12Buffers(u32 width, u32 height, bool deep = false);
++  void coverScreen();
++  // sizes of m_textures and m_toTextures, 0 while they aren't ours to fill
++  u32 m_stagedWidth[2]{}, m_stagedHeight[2]{};
++  bool m_stagedDeep[2]{}; // 10 bit video
++#ifdef ENABLE_CUDA
++  bool cudaCopyOnGpu(AVFrame *frame, bool deep);
++  void cudaCopyThroughMemory(AVFrame *frame, bool deep);
++  CUgraphicsResource m_cudaTextures[2][2]{};
++  bool m_cudaInterop = true;
++#endif
+ 
+   // GL STATE
+   GLuint m_textures[2]{};    // current display texture
+@@ -94,9 +117,8 @@ private:
+   GLuint m_requiredTransitionShaderProgram{};
+   std::unique_ptr<TransitionState> m_transitionState = nullptr;
+ 
+-  // software data for cudac copy and generic nv12 frames
+-  std::vector<u8> m_hostY;
+-  std::vector<u8> m_hostUV;
++  // frames on their way through memory
++  std::vector<u8> m_host;
+   float m_lastTextCoordScaleX = 1.0;
+   float m_lastTextCoordScaleY = 1.0;
+ };
+diff --git a/daemon/Wallpaper.cpp b/daemon/Wallpaper.cpp
+index 123330c..4b825a0 100644
+--- a/daemon/Wallpaper.cpp
++++ b/daemon/Wallpaper.cpp
+@@ -5,15 +5,44 @@
+ #include <libavutil/frame.h>
+ #include <libavutil/hwcontext.h>
+ 
+-#ifdef ENABLE_CUDA
+-#include <libavutil/hwcontext_cuda.h>
+-#endif
++#include "daemon/Cuda.hpp"
++#include <iostream>
+ 
+ #include <libavutil/hwcontext_vaapi.h>
+ #include <libavutil/pixfmt.h>
+ #include <libavutil/rational.h>
+ #include <va/va.h>
+ 
++#ifdef ENABLE_CUDA
++CudaFunctions *cuda() {
++  static CudaFunctions *functions = [] {
++    CudaFunctions *f = nullptr;
++    if (cuda_load_functions(&f, nullptr) < 0)
++      f = nullptr;
++    return f;
++  }();
++  return functions;
++}
++
++AVBufferRef *cudaDevice() {
++  static AVBufferRef *device = nullptr;
++  if (device == nullptr && cuda() != nullptr &&
++      av_hwdevice_ctx_create(&device, AV_HWDEVICE_TYPE_CUDA, nullptr, nullptr,
++                             0) < 0)
++    device = nullptr;
++  return device;
++}
++
++void makeCudaCurrent() {
++  auto *hwctx = reinterpret_cast<AVHWDeviceContext *>(cudaDevice()->data);
++  auto ours = reinterpret_cast<AVCUDADeviceContext *>(hwctx->hwctx)->cuda_ctx;
++  CUcontext current = nullptr;
++  cuda()->cuCtxGetCurrent(&current);
++  if (current != ours)
++    cuda()->cuCtxPushCurrent(ours);
++}
++#endif
++
+ static AVPixelFormat HWDEC_PIXEL_FORMAT = AV_PIX_FMT_VAAPI;
+ static enum AVPixelFormat get_hw_format(AVCodecContext *ctx,
+                                         const enum AVPixelFormat *pix_fmts) {
+@@ -65,7 +94,7 @@ WallpaperBindError Wallpaper::bind(std::string_view path, VADisplay va_display,
+     fps = 30.0;
+ 
+   m_frameDuration =
+-      std::chrono::milliseconds(static_cast<int64_t>(1000.0 / fps));
++      std::chrono::nanoseconds(static_cast<int64_t>(1e9 / fps));
+   int64_t frameCount = m_formatContext->streams[m_videoStream]->nb_frames;
+ 
+   // check if is static image that won't be decoded on GPU
+@@ -86,27 +115,17 @@ WallpaperBindError Wallpaper::bind(std::string_view path, VADisplay va_display,
+     auto *vaapi = reinterpret_cast<AVVAAPIDeviceContext *>(hwctx->hwctx);
+ 
+     vaapi->display = va_display;
++    if (av_hwdevice_ctx_init(m_hwDeviceContext) < 0)
++      return NoHarwareDecoding;
+   } else if (backend == CudaCopy) {
+ 
+ #ifdef ENABLE_CUDA
+-    AVBufferRef *hw_device_ctx = nullptr;
+-    int err = av_hwdevice_ctx_create(&hw_device_ctx, AV_HWDEVICE_TYPE_CUDA,
+-                                     nullptr, nullptr, 0);
+-    if (err < 0)
++    if (cudaDevice() == nullptr)
+       return NoHarwareDecoding;
+-    m_hwDeviceContext = hw_device_ctx;
+-    m_codecContext->hw_device_ctx = av_buffer_ref(m_hwDeviceContext);
+-    if (!m_codecContext->hw_device_ctx)
+-      return NoHarwareDecoding;
+-    m_codecContext->get_format = get_hw_format;
+-    auto *hwctx =
+-        reinterpret_cast<AVHWDeviceContext *>(m_hwDeviceContext->data);
+-    auto *cuda = reinterpret_cast<AVCUDADeviceContext *>(hwctx->hwctx);
+-    m_cudaContext = cuda->cuda_ctx;
++    m_hwDeviceContext = av_buffer_ref(cudaDevice());
+ #endif
+   }
+-  // Initialize the HW device
+-  if (av_hwdevice_ctx_init(m_hwDeviceContext) < 0)
++  if (!m_hwDeviceContext)
+     return NoHarwareDecoding;
+ 
+   // Attach to decoder
+@@ -197,6 +216,10 @@ WallpaperBindError Wallpaper::decodeSingleFrameNV12() {
+     av_packet_unref(m_packet);
+   }
+ 
++  // some codecs hold the only frame back until they are told it was the last
++  if (!gotFrame && avcodec_send_packet(m_codecContext, nullptr) == 0)
++    gotFrame = avcodec_receive_frame(m_codecContext, decoded) == 0;
++
+   if (!gotFrame) {
+     av_frame_free(&decoded);
+     return BadVideo;
+@@ -226,6 +249,15 @@ WallpaperBindError Wallpaper::decodeSingleFrameNV12() {
+       return BadVideo;
+     }
+ 
++    // the shader expects BT.709 at limited range
++    const bool rgb = decoded->colorspace == AVCOL_SPC_RGB;
++    const bool full = rgb || decoded->color_range == AVCOL_RANGE_JPEG;
++    const int matrix = decoded->colorspace == AVCOL_SPC_BT709 || rgb
++                           ? SWS_CS_ITU709
++                           : SWS_CS_ITU601;
++    sws_setColorspaceDetails(sws, sws_getCoefficients(matrix), full,
++                             sws_getCoefficients(SWS_CS_ITU709), 0, 0, 1 << 16,
++                             1 << 16);
+     sws_scale(sws, decoded->data, decoded->linesize, 0, decoded->height,
+               nv12->data, nv12->linesize);
+     sws_freeContext(sws);
+@@ -242,14 +274,4 @@ Wallpaper::~Wallpaper() {
+   avcodec_free_context(&m_codecContext);
+   avformat_close_input(&m_formatContext);
+   av_buffer_unref(&m_hwDeviceContext);
+-
+-#ifdef ENABLE_CUDA
+-  if (m_cudaContext != nullptr) {
+-    cuCtxDestroy(m_cudaContext);
+-  }
+-#endif
+ }
+-
+-#ifdef ENABLE_CUDA
+-void Wallpaper::makeCudaContextCurrent() { cuCtxSetCurrent(m_cudaContext); }
+-#endif
+diff --git a/daemon/Wallpaper.hpp b/daemon/Wallpaper.hpp
+index e181d02..4f5e25b 100644
+--- a/daemon/Wallpaper.hpp
++++ b/daemon/Wallpaper.hpp
+@@ -3,10 +3,6 @@
+ #include <chrono>
+ #include <va/va.h>
+ 
+-#ifdef ENABLE_CUDA
+-#include <cuda.h>
+-#endif
+-
+ extern "C" {
+ #include <libavcodec/avcodec.h>
+ #include <libavformat/avformat.h>
+@@ -30,10 +26,6 @@ public:
+   bool m_isSingleFrame = false;
+   ~Wallpaper();
+ 
+-#ifdef ENABLE_CUDA
+-  void makeCudaContextCurrent();
+-#endif
+-
+   WallpaperBindError bind(std::string_view img_path, VADisplay va_display,
+                           HardwareAccelerationBackend backend);
+ 
+@@ -44,8 +36,4 @@ public:
+   AVPacket *m_packet = nullptr;
+   AVFrame *m_frame = nullptr;
+   WallpaperBindError decodeSingleFrameNV12();
+-
+-#ifdef ENABLE_CUDA
+-  CUcontext m_cudaContext = nullptr;
+-#endif
+ };
+diff --git a/meson.build b/meson.build
+index 876ee9d..e8693f7 100644
+--- a/meson.build
++++ b/meson.build
+@@ -23,14 +23,8 @@ cpp = meson.get_compiler('cpp')
+ #cuda support
+ if cuda_enabled
+   yin_args += ['-DENABLE_CUDA']
+-	cuda_inc = include_directories('/opt/cuda/include')
+-	cuda = cpp.find_library(
+-	  'cuda',
+-	  dirs: ['/opt/cuda/lib64', '/usr/lib'],
+-	  required: true
+-	)
+-	yin_deps += [cuda]
+-	yin_includes += [cuda_inc]
++	# only declarations: the library is the graphics driver's, loaded when yin runs
++	yin_deps += [dependency('ffnvcodec'), cpp.find_library('dl', required: false)]
+ endif
+ 
+ wayland_scanner_code = generator(
+@@ -75,4 +69,4 @@ endforeach
+ 
+ executable('yin',['daemon/Monitor.cpp','daemon/main.cpp' ,  'daemon/Daemon.cpp' , 'daemon/Buffer.cpp', 'daemon/IPC_Server.cpp', 'shared/Binary.cpp' ,'shared/Message.cpp' ,'daemon/Wallpaper.cpp' , protos_src, generated_shaders],dependencies:yin_deps,cpp_args:yin_args, include_directories:yin_includes)
+ 
+- executable('yinctl' , ['client/main.cpp' , 'client/IPC_Client.cpp' , 'shared/Binary.cpp', 'shared/Message.cpp' , 'client/Ffmpeg.cpp' , generated_shaders]  )
++ executable('yinctl' , ['client/main.cpp' , 'client/IPC_Client.cpp' , 'shared/Binary.cpp', 'shared/Message.cpp'  , generated_shaders]  )
+diff --git a/shared/IPC.hpp b/shared/IPC.hpp
+index 570f829..e5d5750 100644
+--- a/shared/IPC.hpp
++++ b/shared/IPC.hpp
+@@ -1,7 +1,16 @@
+ #pragma once
+ #include <cstddef>
++#include <cstdlib>
+ #include <optional>
+ #include <string>
++// In the session's own folder, where nobody else can get at it
++inline std::string socketPath() {
++  if (const char *own = std::getenv("YIN_SOCKET"); own && *own)
++    return own;
++  const char *runtime = std::getenv("XDG_RUNTIME_DIR");
++  return runtime && *runtime ? std::string(runtime) + "/yin.sock" : "/tmp/yin";
++}
++
+ class Daemon;
+ class Monitor;
+ class IPC {

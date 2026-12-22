@@ -1,0 +1,21 @@
+# Copyright 2026 gentoolarp-shell contributors
+# Distributed under the terms of the GNU General Public License v2
+
+require github [ user='CLIUtils' tag=v${PV} ] cmake
+
+SUMMARY="Command line parser for C++11 and beyond, headers only"
+
+LICENCES="BSD-3"
+SLOT="0"
+PLATFORMS="~amd64"
+MYOPTIONS=""
+
+DEPENDENCIES=""
+
+CMAKE_SRC_CONFIGURE_PARAMS=(
+    -DCLI11_BUILD_DOCS:BOOL=FALSE
+    -DCLI11_BUILD_EXAMPLES:BOOL=FALSE
+    -DCLI11_BUILD_TESTS:BOOL=FALSE
+)
+
+RESTRICT="test"

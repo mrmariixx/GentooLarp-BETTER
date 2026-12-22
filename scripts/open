@@ -1,0 +1,21 @@
+#!/bin/sh
+# open terminal|browser|files: starts the app chosen in Settings (config.json), else
+# the first one that is installed. Used by the shortcuts in hypr/gentoolarp-shell.lua.
+config=$(dirname "$(dirname "$(readlink -f "$0")")")/config.json
+chosen=$(sed -n 's/^ *"'"$1"'": *"\([^"\\]*\)".*/\1/p' "$config" 2>/dev/null)
+[ -n "$chosen" ] && command -v "${chosen%% *}" >/dev/null 2>&1 && exec sh -c "exec $chosen"
+
+case $1 in
+terminal) set -- "$TERMINAL" foot kitty ghostty alacritty wezterm konsole gnome-terminal xterm ;;
+browser)
+	command -v "$BROWSER" >/dev/null 2>&1 && exec "$BROWSER"
+	default=$(xdg-settings get default-web-browser 2>/dev/null)
+	[ -n "$default" ] && command -v gtk-launch >/dev/null 2>&1 && gtk-launch "$default" && exit 0
+	set -- firefox zen zen-browser librewolf chromium google-chrome-stable brave vivaldi helium ;;
+files) set -- nautilus thunar dolphin nemo pcmanfm-qt pcmanfm caja cosmic-files ;;
+*) echo "usage: $0 terminal|browser|files" >&2; exit 1 ;;
+esac
+for app; do
+	[ -n "$app" ] && command -v "$app" >/dev/null 2>&1 && exec "$app"
+done
+notify-send "Nothing to open" "Choose an app in Settings, under Shell."

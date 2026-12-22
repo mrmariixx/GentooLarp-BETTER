@@ -1,0 +1,36 @@
+# Copyright 2018 Alexander Kapshuna <kapsh@kap.sh>
+# Distributed under the terms of the GNU General Public License v2
+
+GITHUB_REVISION=56ff6c87c11de0ffa725b14339004820556e343d
+require github [ user=vmt ]
+require autotools [ supported_autoconf=[ 2.5 ] supported_automake=[ 1.16 ] ]
+
+SUMMARY="Udis86 Disassembler for x86 and x86-64"
+
+LICENCES="BSD-2"
+SLOT="0"
+PLATFORMS="~amd64"
+MYOPTIONS=""
+
+DEPENDENCIES="
+    build:
+        dev-lang/python:*
+    test:
+        dev-lang/python:*
+        dev-lang/yasm
+"
+
+# Fails some tests
+RESTRICT="test"
+
+DEFAULT_SRC_PREPARE_PATCHES=(
+    "${FILES}"/ud_opcode_python3.patch
+)
+
+src_prepare() {
+    edo sed \
+        -e "s|^docdir =.\+$|docdir = @docdir@/x86|" \
+        -i docs/x86/Makefile.am
+    autotools_src_prepare
+}
+

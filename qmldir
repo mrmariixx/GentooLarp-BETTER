@@ -1,0 +1,47 @@
+singleton Theme 1.0 Theme.qml
+Spring 1.0 Spring.qml
+ThemeCarousel 1.0 ThemeCarousel.qml
+AppLauncher 1.0 AppLauncher.qml
+NotificationToast 1.0 NotificationToast.qml
+NotificationCenter 1.0 NotificationCenter.qml
+Calendar 1.0 Calendar.qml
+CalendarStore 1.0 CalendarStore.qml
+Workspaces 1.0 Workspaces.qml
+VolumeWave 1.0 VolumeWave.qml
+VolumeOsd 1.0 VolumeOsd.qml
+VolumeIcon 1.0 VolumeIcon.qml
+WallpaperFade 1.0 WallpaperFade.qml
+ClipboardHistory 1.0 ClipboardHistory.qml
+LockSurface 1.0 LockSurface.qml
+LockContext 1.0 LockContext.qml
+LockNotifications 1.0 LockNotifications.qml
+LockMedia 1.0 LockMedia.qml
+StatusIcon 1.0 StatusIcon.qml
+ScreenshotEditor 1.0 ScreenshotEditor.qml
+ShotDone 1.0 ShotDone.qml
+RegionSelect 1.0 RegionSelect.qml
+MediaState 1.0 MediaState.qml
+MediaPanel 1.0 MediaPanel.qml
+MiniWave 1.0 MiniWave.qml
+TrayIcons 1.0 TrayIcons.qml
+TrayPopup 1.0 TrayPopup.qml
+TrayGlyph 1.0 TrayGlyph.qml
+SystemMenu 1.0 SystemMenu.qml
+SystemInfo 1.0 SystemInfo.qml
+singleton SettingsUi 1.0 SettingsUi.qml
+singleton ShellConfig 1.0 ShellConfig.qml
+singleton Hypr 1.0 Hypr.qml
+singleton Distro 1.0 Distro.qml
+SystemStats 1.0 SystemStats.qml
+StatPill 1.0 StatPill.qml
+BatteryPill 1.0 BatteryPill.qml
+Reveal 1.0 Reveal.qml
+SampleWindow 1.0 SampleWindow.qml
+GlowDial 1.0 GlowDial.qml
+BrightnessOsd 1.0 BrightnessOsd.qml
+Brightness 1.0 Brightness.qml
+SunDot 1.0 SunDot.qml
+ThemeStudio 1.0 ThemeStudio.qml
+ColorWheel 1.0 ColorWheel.qml
+ValueBox 1.0 ValueBox.qml
+PercentLine 1.0 PercentLine.qml

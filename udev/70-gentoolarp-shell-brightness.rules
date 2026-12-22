@@ -1,0 +1,4 @@
+# Lets whoever sits at the computer change the brightness of external monitors
+# (DDC/CI over the graphics card's I2C buses; the motherboard's stay closed).
+ACTION=="add", SUBSYSTEM=="drm", KERNEL=="card[0-9]", RUN{builtin}+="kmod load i2c-dev"
+SUBSYSTEM=="i2c-dev", KERNEL=="i2c-[0-9]*", ATTRS{class}=="0x03[0-9]*", TAG+="uaccess"

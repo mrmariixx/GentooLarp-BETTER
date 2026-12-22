@@ -1,0 +1,172 @@
+# The Gentoo half of the installation. install.sh runs it as root, through root.sh.
+# Uses say, user, shell (the folder), gpus and log from there.
+
+packages="gui-wm/hyprland gui-apps/quickshell dev-qt/qtmultimedia dev-qt/qtsvg
+	media-video/pipewire media-video/wireplumber sys-auth/rtkit sys-auth/polkit sys-power/upower sys-apps/pciutils
+	media-sound/cava app-misc/cliphist gui-apps/wl-clipboard gui-apps/wtype gui-apps/grim gui-apps/slurp
+	media-gfx/imagemagick media-video/ffmpeg app-misc/jq dev-python/pillow dev-python/evdev media-sound/mpc
+	media-fonts/nerdfonts media-fonts/inter media-fonts/noto-emoji x11-libs/libnotify x11-misc/xdg-utils
+	sys-apps/xdg-desktop-portal sys-apps/xdg-desktop-portal-gtk gui-libs/xdg-desktop-portal-hyprland dev-vcs/git"
+
+# package.use and the like can be a file or a folder; prints where our lines go
+conf() {
+	if [ -f "/etc/portage/$1" ]; then
+		echo "/etc/portage/$1"
+	else
+		mkdir -p "/etc/portage/$1"
+		echo "/etc/portage/$1/gentoolarp-shell"
+	fi
+}
+
+# conf FILE lines on stdin: the ones that aren't there yet
+remember() {
+	file=$(conf "$1")
+	touch "$file"
+	while read -r line; do
+		[ -z "$line" ] || grep -qsxF -- "$line" "$file" || echo "$line" >>"$file"
+	done
+	chmod 644 "$file"
+}
+
+provided() {
+	file=/etc/portage/profile/package.provided
+	[ ! -d "$file" ] || file=$file/gentoolarp-shell
+	echo "$1" >>"$file"
+}
+
+add_overlay() {
+	[ -d "/var/db/repos/$1/profiles" ] && return
+	if [ -z "$(portageq get_repo_path / "$1" 2>/dev/null)" ]; then
+		mkdir -p /etc/portage/repos.conf
+		cat >"/etc/portage/repos.conf/$1.conf" <<-EOF
+			[$1]
+			location = /var/db/repos/$1
+			sync-type = git
+			sync-uri = $2
+		EOF
+		# only what the shell needs comes from there, nothing else gets replaced
+		echo "*/*::$1" | remember package.mask
+		for p in $3; do echo "$p::$1"; done | remember package.unmask
+	fi
+	say "Adding the $1 overlay"
+	emaint sync -r "$1" >>"$log" 2>&1 || fail "Couldn't download the $1 overlay"
+}
+
+run_emerge() {
+	binary=
+	if [ -e /etc/portage/binrepos.conf ]; then
+		[ -d /etc/portage/gnupg ] || getuto >>"$log" 2>&1 || true
+		binary="--getbinpkg=y --binpkg-respect-use=y"
+	fi
+	emerge --ask=n --noreplace --color=n --nospinner --quiet-build=y --jobs="$parallel" --load-average="$(nproc)" $binary "$@" </dev/null
+}
+
+hyprland_from_overlay="gui-wm/hyprland gui-libs/aquamarine gui-libs/hyprcursor gui-libs/hyprutils gui-libs/hyprwire gui-libs/hyprtoolkit
+	gui-libs/hyprland-guiutils gui-libs/xdg-desktop-portal-hyprland dev-libs/hyprgraphics dev-libs/hyprlang dev-libs/hyprland-protocols
+	dev-util/hyprwayland-scanner dev-cpp/glaze"
+others_from_guru="gui-apps/quickshell app-misc/cliphist gui-apps/wtype media-fonts/nerdfonts media-fonts/inter"
+
+install_packages() {
+	if [ ! -d /var/db/repos/gentoo/profiles ] || [ -z "$(find /var/db/repos/gentoo/metadata/timestamp.chk -mtime -7 2>/dev/null)" ]; then
+		say "Updating Gentoo's package list"
+		emerge-webrsync >>"$log" 2>&1 || fail "Couldn't download Gentoo's package list"
+	fi
+	parallel=$(((jobs + 3) / 4))
+
+	if ! command -v git >/dev/null; then
+		say "Installing git"
+		run_emerge dev-vcs/git >>"$log" 2>&1 || fail "Couldn't install git"
+	fi
+	# xdg-desktop-portal is built with it and doesn't say so, so a new system lacks it
+	[ -n "${plan_only:-}" ] || command -v glib-mkenums >/dev/null || run_emerge --oneshot dev-util/glib-utils >>"$log" 2>&1 || fail "Couldn't install glib-utils"
+	add_overlay guru https://github.com/gentoo-mirror/guru.git "$others_from_guru"
+	add_overlay hyproverlay https://codeberg.org/hyproverlay/hyproverlay.git "$hyprland_from_overlay"
+
+	for p in $hyprland_from_overlay $others_from_guru; do echo "$p ~amd64"; done | remember package.accept_keywords
+	# A system without a desktop has few USE flags on. Take the ones Gentoo's desktop profile has:
+	# the binary packages are built with them too
+	desktop=$(portageq get_repo_path / gentoo)/profiles/targets/desktop
+	if ! portageq envvar USE | tr ' ' '\n' | grep -qx wayland; then
+		flags=$(sed -n 's/^USE="\(.*\)"$/\1/p' "$desktop/make.defaults")
+		grep -hvE '^[[:space:]]*(#|$)' "$desktop/package.use" | remember package.use
+		[ ! -d /run/systemd/system ] || flags=$(echo "$flags" | sed 's/elogind//')
+		echo "*/* $flags wayland" | remember package.use
+	fi
+	remember package.use <<-EOF
+		dev-qt/qtbase dbus gui opengl vulkan wayland X
+		dev-qt/qtdeclarative opengl svg vulkan wayland
+		dev-qt/qtmultimedia ffmpeg opengl pipewire pulseaudio qml vaapi vulkan wayland X
+		media-video/pipewire dbus pipewire-alsa sound-server
+		media-video/ffmpeg opus pulseaudio vaapi vpx webp x264
+		media-gfx/imagemagick jpeg png webp
+		media-sound/cava pipewire
+		media-fonts/nerdfonts jetbrainsmono
+		media-libs/libva wayland X
+		media-libs/mesa vulkan wayland X
+		x11-libs/libxkbcommon wayland X
+		gui-apps/quickshell -bluetooth -networkmanager
+	EOF
+	# libnotify wants a daemon to show notifications. The shell is one, and another would take them away
+	mkdir -p /etc/portage/profile
+	grep -rqs "^virtual/notification-daemon" /etc/portage/profile/package.provided ||
+		[ -n "$(portageq match / virtual/notification-daemon)" ] || provided virtual/notification-daemon-0
+	[ -d /run/systemd/system ] || remember package.use <<-EOF
+		media-video/pipewire elogind
+		sys-auth/polkit elogind
+		sys-apps/dbus elogind
+		sys-auth/pambase elogind
+	EOF
+	# Gentoo's defaults cover AMD, Intel and nouveau, and the binary packages have the same
+	if ! grep -rqsE "VIDEO_CARDS|video_cards_" /etc/portage/make.conf /etc/portage/package.use; then
+		case " $gpus " in *" virtual "*) echo "*/* VIDEO_CARDS: virgl vmware" | remember package.use ;; esac
+		[ ! -e /proc/driver/nvidia/version ] || echo "*/* VIDEO_CARDS: nvidia" | remember package.use
+	fi
+	# playing videos on the graphics card
+	case " $gpus " in *" amd "*) echo "media-libs/mesa vaapi" | remember package.use ;; esac
+	case " $gpus " in *" intel "*) packages="$packages media-libs/libva-intel-media-driver" ;; esac
+	[ -d /run/systemd/system ] || packages="$packages sys-auth/elogind"
+
+	say "Working out what to install"
+	# Portage says which USE flags and testing keywords are missing. Accept exactly those, in our own
+	# files, and ask again; anything else (masks, licences) is left to whoever owns the computer
+	set -- --autounmask=y --autounmask-keep-keywords=y --autounmask-keep-masks=y --autounmask-license=n \
+		--autounmask-write=n --autounmask-backtrack=y --backtrack=100
+	rounds=0
+	# shellcheck disable=SC2086
+	until run_emerge "$@" --pretend $packages >"$log.plan" 2>&1; do
+		cat "$log.plan" >>"$log"
+		testing=$(sed -nE 's/^- ([a-z0-9-]+\/[A-Za-z0-9+_.-]+)-[0-9][^ -]*(-r[0-9]+)?::.*\(masked by: ~amd64 keyword\)$/\1 ~amd64/p' "$log.plan" | sort -u)
+		flags=$({
+			sed -nE 's/^- ([a-z0-9-]+\/[A-Za-z0-9+_.-]+)-[0-9][^ -]*(-r[0-9]+)?::.*\(Change USE: ([^,)]*)\)$/\1 \3/p' "$log.plan" | sed 's/ +/ /g'
+			sed -n '/USE changes are necessary to proceed/,/^$/p' "$log.plan" | grep -E '^[>=~]*[a-z0-9-]+/'
+		} | sort -u)
+		rounds=$((rounds + 1))
+		if [ -z "$testing$flags" ] || [ "$testing$flags" = "${before:-}" ] || [ "$rounds" -gt 40 ]; then
+			tail -40 "$log.plan"
+			fail "Portage can't work this out by itself"
+		fi
+		before=$testing$flags
+		printf '%s\n' "$testing" "$flags" | sed '/./!d; s/^/  /'
+		echo "$testing" | remember package.accept_keywords
+		echo "$flags" | remember package.use
+	done
+	say "$(grep -cE '^\[(ebuild|binary)' "$log.plan") packages, $(grep -cE '^\[ebuild' "$log.plan") of them to build here"
+	[ -z "${plan_only:-}" ] || return 0
+	# shellcheck disable=SC2086
+	run_emerge "$@" $packages 2>&1 | tee -a "$log" | progress
+	for p in $packages; do
+		[ -n "$(portageq match / "$p")" ] || {
+			tail -40 "$log"
+			fail "A package didn't install. Run this again to carry on from there"
+		}
+	done
+}
+
+# ">>> Installing (3 of 120) dev-qt/qtbase-6.12.1::gentoo" is the only interesting kind of line
+progress() {
+	while read -r line; do
+		case $line in
+		">>> Installing "* | ">>> Completed "* | *"ERROR: "*) printf '%s\n' "${line%%::*}" ;;
+		esac
+	done
+}

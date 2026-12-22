@@ -1,0 +1,60 @@
+# Copyright 2026 gentoolarp-shell contributors
+# Distributed under the terms of the GNU General Public License v2
+
+require github [ user='quickshell-mirror' tag=v${PV} ] cmake [ ninja=true ]
+
+SUMMARY="Toolkit for building desktop widgets using QtQuick"
+HOMEPAGE="https://quickshell.org"
+
+LICENCES="LGPL-3"
+SLOT="0"
+PLATFORMS="~amd64"
+MYOPTIONS="
+    bluetooth [[ description = [ The Quickshell.Bluetooth module, which needs bluez ] ]]
+    networkmanager [[ description = [ The Quickshell.Networking module, which needs NetworkManager ] ]]
+"
+
+# It uses Qt's private headers: build it again after every Qt update
+DEPENDENCIES="
+    build:
+        dev-cpp/CLI11
+        dev-lang/spirv-tools
+        sys-libs/vulkan-headers
+        sys-libs/wayland-protocols
+        virtual/pkg-config
+        x11-libs/qtshadertools:6
+    build+run:
+        dev-libs/glib:2
+        dev-libs/jemalloc
+        media/pipewire
+        sys-auth/polkit:1
+        sys-libs/pam
+        sys-libs/wayland
+        x11-dri/libdrm
+        x11-dri/mesa
+        x11-libs/libxcb
+        x11-libs/qtbase:6[gui][vulkan][>=6.6]
+        x11-libs/qtdeclarative:6
+        x11-libs/qtwayland:6
+        bluetooth? ( net-wireless/bluez )
+        networkmanager? ( net-apps/NetworkManager )
+    run:
+        x11-libs/qtsvg:6
+"
+
+DEFAULT_SRC_PREPARE_PATCHES=( "${FILES}"/${PN}-0.3.0-strict-aliasing.patch )
+
+CMAKE_SRC_CONFIGURE_PARAMS=(
+    -DDISTRIBUTOR:STRING="Exherbo (gentoolarp-shell)"
+    -DGIT_REVISION:STRING=4f508be500dea6e5732cc3d50382a0048b17e7b1
+    -DINSTALL_QML_PREFIX:STRING=lib/qt6/qml
+    -DCRASH_HANDLER:BOOL=FALSE
+    -DUSE_JEMALLOC:BOOL=TRUE
+)
+
+CMAKE_SRC_CONFIGURE_OPTIONS=(
+    'bluetooth -DBLUETOOTH:BOOL=TRUE -DBLUETOOTH:BOOL=FALSE'
+    'networkmanager -DNETWORK:BOOL=TRUE -DNETWORK:BOOL=FALSE'
+)
+
+RESTRICT="test"

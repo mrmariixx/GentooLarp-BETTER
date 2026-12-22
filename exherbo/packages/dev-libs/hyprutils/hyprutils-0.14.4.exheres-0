@@ -1,0 +1,15 @@
+# Copyright 2025 Łukasz P. Michalik <lpmichalik@googlemail.com>
+# Distributed under the terms of the GNU General Public License v2
+
+require github [ user='hyprwm' tag=v${PV} ] cmake
+SUMMARY="Hyprutils is a small C++ library for utilities used across the Hypr* ecosystem."
+LICENCES="BSD-3"
+SLOT="0"
+PLATFORMS="~amd64"
+MYOPTIONS=""
+
+DEPENDENCIES="
+    build+run:
+        x11-libs/pixman:1
+"
+

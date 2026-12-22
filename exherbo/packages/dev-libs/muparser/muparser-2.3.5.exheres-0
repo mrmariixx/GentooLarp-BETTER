@@ -1,0 +1,22 @@
+# Copyright 2026 Lisa Carrier <lisa-carrier@clever-cloud.com>
+# Distributed under the terms of the GNU General Public License v2
+
+require github [ user='beltoforion' tag=v${PV} ] cmake
+
+SUMMARY="A fast math parser library"
+DESCRIPTION="muparser is an extensible high performance math expression parser
+library written in C++. It works by transforming a mathematical expression into
+bytecode and precalculating constant parts of the expression."
+LICENCES="BSD-2"
+SLOT="0"
+PLATFORMS="~amd64"
+MYOPTIONS=""
+
+DEPENDENCIES=""
+
+CMAKE_SRC_CONFIGURE_PARAMS=(
+    -DENABLE_SAMPLES:BOOL=FALSE
+    -DENABLE_OPENMP:BOOL=FALSE
+    -DENABLE_WIDE_CHAR:BOOL=FALSE
+    -DBUILD_SHARED_LIBS:BOOL=TRUE
+)

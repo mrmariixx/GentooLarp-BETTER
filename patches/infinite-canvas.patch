@@ -1,0 +1,483 @@
+diff --git a/hypr/canvas.lua b/hypr/canvas.lua
+index f5a02e1..9da0940 100644
+--- a/hypr/canvas.lua
++++ b/hypr/canvas.lua
+@@ -59,6 +59,7 @@ load_plugin("canvaszoom", {
+     pan_damping    = pick(cz.pan_damping, 16.0),
+     eat_wheel      = pick(cz.eat_wheel, true) and zoom_mods ~= nil,
+     wheel_mods     = plain(zoom_mods or "SUPER"),
++    exclude        = pick(gest.exclude, "") ~= "" and ("^(?:" .. gest.exclude .. ")$") or "",
+     pan_smooth     = pick(cz.pan_smooth, true),
+     toggle_handoff = pick(cz.toggle_handoff, true),
+     blur_fix       = pick(cz.blur_fix, true),
+diff --git a/install.sh b/install.sh
+index 09f2cda..7878819 100755
+--- a/install.sh
++++ b/install.sh
+@@ -39,6 +39,7 @@ for d in "$repo"/plugins/*/; do
+     install -m 0644 "$d/main.cpp" "$d/Makefile" "$root/plugins/$name/"
+ done
+ install -m 0755 "$repo/plugins/rebuild.sh" "$root/plugins/rebuild.sh"
++install -m 0644 "$repo/plugins/hookfix.hpp" "$root/plugins/hookfix.hpp"  # AVX-safe hooks (needed by the plugins)
+ install -m 0644 "$repo/hypr/canvas.lua" "$root/canvas.lua"
+ 
+ say "building plugins (a minute or two)"
+diff --git a/plugins/canvaszoom/main.cpp b/plugins/canvaszoom/main.cpp
+index 41aae72..e706307 100644
+--- a/plugins/canvaszoom/main.cpp
++++ b/plugins/canvaszoom/main.cpp
+@@ -2,6 +2,7 @@
+ 
+ #include <hyprland/src/plugins/PluginAPI.hpp>
+ #include <hyprland/src/plugins/HookSystem.hpp>
++#include "../hookfix.hpp"
+ #include <hyprland/src/render/Renderer.hpp>
+ #include <hyprland/src/render/scene/SceneSelection.hpp>
+ #include <hyprland/src/desktop/state/WindowState.hpp>
+@@ -39,6 +40,7 @@
+ #include <sys/un.h>
+ #include <sys/stat.h>
+ #include <algorithm>
++#include <regex>
+ #include <chrono>
+ #include <cmath>
+ #include <format>
+@@ -1001,6 +1003,19 @@ static bool hkShouldRender(void* thisptr, PHLWINDOW w, PHLMONITOR m) {
+ static bool g_fullDamage = false; // canvaszoom config fulldamage 1 -> old behaviour
+ static bool g_eatWheel   = true;  // canvaszoom config eatwheel 0/1: swallow the zoom wheel
+ static Input::ModifierMask g_wheelMods{Input::HL_MODIFIER_META}; // plugin:canvaszoom:wheel_mods
++// plugin:canvaszoom:exclude: window classes (regex) that keep the zoom wheel / pan gesture for themselves
++static std::optional<std::regex> g_exclude;
++
++// The window under the cursor matches plugin:canvaszoom:exclude
++static bool cursorOverExcluded() {
++    if (!g_exclude)
++        return false;
++    // pointer focus, not m_lastMouseFocus: that one keeps the last window over the empty desktop
++    const auto surf = g_pSeatManager->m_state.pointerFocus.lock();
++    const auto hl   = surf ? Desktop::View::CWLSurface::fromResource(surf) : nullptr;
++    const auto w    = hl ? Desktop::View::CWindow::fromView(hl->view()) : nullptr;
++    return w && std::regex_search(w->metadata().appID(), *g_exclude);
++}
+ 
+ template <typename F>
+ static void forZoomed(F&& f) {
+@@ -1314,6 +1329,8 @@ static std::string cmdHandler(const std::string& full) {
+     };
+ 
+     try {
++        if (a[1] == "excluded")
++            return cursorOverExcluded() ? "1" : "0";
+         if (a[1] == "hooks") {
+             std::string r = std::format("all {} calls: render {} should {} damage {} coords {} hit {}\n", g_cntAll, g_cntRender, g_cntShould, g_cntDamage, g_cntCoords, g_cntHit);
+             for (auto& l : g_hookInfo)
+@@ -1453,10 +1470,7 @@ static CFunctionHook* hookFn(const std::string& name, const std::string& mustCon
+         if (f.demangled.find("::" + name + "(") == std::string::npos || f.demangled.find(mustContain) == std::string::npos)
+             continue;
+         g_hookInfo.push_back(std::format("{} @ {} -> {}", name, f.address, f.demangled.substr(0, 160)));
+-        auto h = HyprlandAPI::createFunctionHook(PHANDLE, f.address, dst);
+-        if (!h || !h->hook())
+-            throw std::runtime_error("canvaszoom: failed to hook " + name);
+-        return h;
++        return hookfix::hook(PHANDLE, f.address, dst, "canvaszoom: " + name); // AVX-safe (see ../hookfix.hpp)
+     }
+     throw std::runtime_error("canvaszoom: symbol not found: " + name + " / " + mustContain);
+ }
+@@ -1475,6 +1489,8 @@ static void onAxis(IPointer::SAxisEvent e, Event::SCallbackInfo& info) {
+         return;
+     if (relevantMods(g_pInputManager->getModsFromAllKBs()) != g_wheelMods)
+         return;
++    if (cursorOverExcluded())
++        return; // the app gets its own Alt+wheel
+     info.cancelled = true; // the daemon zooms; the window under the cursor must not scroll
+ }
+ 
+@@ -1514,7 +1530,7 @@ APICALL EXPORT std::string PLUGIN_API_VERSION() {
+ struct SCfgVars {
+     SP<Config::Values::CFloatValue> step, minZoom, maxZoom, speed, tiledSpeed, panStiffness, panDamping;
+     SP<Config::Values::CBoolValue>  eatWheel, panSmooth, toggleHandoff, blurFix, fullDamage;
+-    SP<Config::Values::CStringValue> wheelMods;
++    SP<Config::Values::CStringValue> wheelMods, exclude;
+ };
+ static SCfgVars                                g_cfg;
+ static Hyprutils::Signal::CHyprSignalListener g_reloadListener;
+@@ -1533,12 +1549,13 @@ static void registerConfig() {
+     g_cfg.panDamping    = f("plugin:canvaszoom:pan_damping", "Canvas pan spring damping", 16.0, 1.0, 200.0);
+     g_cfg.eatWheel      = b("plugin:canvaszoom:eat_wheel", "The zoom wheel does not scroll the window under the cursor", true);
+     g_cfg.wheelMods     = makeShared<CStringValue>("plugin:canvaszoom:wheel_mods", "Modifiers of the zoom wheel (bind syntax)", "SUPER");
++    g_cfg.exclude       = makeShared<CStringValue>("plugin:canvaszoom:exclude", "Window classes (regex) where the zoom wheel and pan stay with the app", "");
+     g_cfg.panSmooth     = b("plugin:canvaszoom:pan_smooth", "Spring on canvas pans", true);
+     g_cfg.toggleHandoff = b("plugin:canvaszoom:toggle_handoff", "Tiled/floating toggle keeps the windows' look", true);
+     g_cfg.blurFix       = b("plugin:canvaszoom:blur_fix", "Draw blur at the zoomed window box", true);
+     g_cfg.fullDamage    = b("plugin:canvaszoom:full_damage", "Repaint the whole monitor while zoomed", false);
+     for (const SP<IValue>& v : std::initializer_list<SP<IValue>>{g_cfg.step, g_cfg.minZoom, g_cfg.maxZoom, g_cfg.speed, g_cfg.tiledSpeed, g_cfg.panStiffness, g_cfg.panDamping,
+-                                                                   g_cfg.eatWheel, g_cfg.panSmooth, g_cfg.toggleHandoff, g_cfg.blurFix, g_cfg.fullDamage, g_cfg.wheelMods})
++                                                                   g_cfg.eatWheel, g_cfg.panSmooth, g_cfg.toggleHandoff, g_cfg.blurFix, g_cfg.fullDamage, g_cfg.wheelMods, g_cfg.exclude})
+         HyprlandAPI::addConfigValueV2(PHANDLE, v);
+ }
+ 
+@@ -1552,6 +1569,14 @@ static void applyConfig() {
+     g_panDamping    = g_cfg.panDamping->value();
+     g_eatWheel      = g_cfg.eatWheel->value();
+     g_wheelMods     = relevantMods(Keybinds::modMaskFromString(g_cfg.wheelMods->value()));
++    g_exclude.reset();
++    if (const std::string ex = g_cfg.exclude->value(); !ex.empty()) {
++        try {
++            g_exclude.emplace(ex, std::regex::ECMAScript | std::regex::icase);
++        } catch (const std::regex_error&) {
++            HyprlandAPI::addNotification(PHANDLE, "[canvaszoom] bad exclude regex: " + ex, CHyprColor{1.0, 0.3, 0.3, 1.0}, 6000);
++        }
++    }
+     g_panSmooth     = g_cfg.panSmooth->value();
+     g_toggleHandoff = g_cfg.toggleHandoff->value();
+     g_blurFix       = g_cfg.blurFix->value();
+diff --git a/plugins/hookfix.hpp b/plugins/hookfix.hpp
+new file mode 100644
+index 0000000..586f06f
+--- /dev/null
++++ b/plugins/hookfix.hpp
+@@ -0,0 +1,197 @@
++#pragma once
++// Safe function hooks for Hyprland builds whose prologues contain AVX code (e.g. Gentoo -march=znver5).
++//
++// Hyprland's CFunctionHook finds the instructions it moves into the trampoline with udis86, which
++// knows nothing about VEX/EVEX. A prologue like "endbr64; push %rbp; vpxor %xmm0,%xmm0,%xmm0" gets
++// the vpxor cut after its first byte, so calling the original runs garbage and Hyprland dies (SIGILL).
++//
++// hookfix::hook() decodes the prologue itself first:
++//   - plain legacy code (what udis86 handles): normal Hyprland hook, unchanged behaviour
++//   - VEX instruction(s) without RIP-relative operands: normal hook, then the land trampoline is
++//     rewritten with whole instructions and a jump back to the next real instruction boundary
++//   - anything it can't prove safe (EVEX/XOP, RIP-relative next to VEX, ...): refuses -> the plugin
++//     fails to load with an error instead of crashing the compositor
++#include <algorithm>
++#include <climits>
++#include <cstdint>
++#include <cstring>
++#include <stdexcept>
++#include <string>
++#include <hyprland/src/plugins/PluginAPI.hpp>
++#include <hyprland/src/plugins/HookSystem.hpp>
++
++namespace hookfix {
++
++struct SIns {
++    size_t len    = 0; // 0 = unknown
++    bool   vex    = false;
++    bool   ripRel = false;
++};
++
++// bytes after a ModRM byte (SIB + displacement)
++inline size_t modrmExtra(const uint8_t* p, bool& rip) {
++    const uint8_t mod = p[0] >> 6, rm = p[0] & 7;
++    if (mod == 3)
++        return 0;
++    size_t n = 0;
++    if (rm == 4) {
++        n = 1; // SIB
++        if (mod == 0 && (p[1] & 7) == 5)
++            return n + 4; // SIB without base: disp32
++    } else if (mod == 0 && rm == 5) {
++        rip = true;
++        return 4;
++    }
++    if (mod == 1)
++        n += 1;
++    else if (mod == 2)
++        n += 4;
++    return n;
++}
++
++// length of the instruction at p, for the handful of forms that show up in function prologues
++inline SIns decode(const uint8_t* p) {
++    if (p[0] == 0xf3 && p[1] == 0x0f && p[2] == 0x1e && p[3] == 0xfa)
++        return {4}; // endbr64
++
++    if (p[0] == 0xc5 || p[0] == 0xc4) { // VEX (always VEX in 64-bit mode)
++        const size_t   hdr = p[0] == 0xc5 ? 2 : 3;
++        const unsigned map = p[0] == 0xc5 ? 1 : (p[1] & 0x1f);
++        if (map < 1 || map > 3)
++            return {};
++        const uint8_t op  = p[hdr];
++        bool          rip = false;
++        size_t        len = hdr + 1 /* opcode */ + 1 /* modrm */ + modrmExtra(p + hdr + 1, rip);
++        if (map == 3 || (map == 1 && ((op >= 0x70 && op <= 0x73) || op == 0xc2 || op == 0xc4 || op == 0xc5 || op == 0xc6)))
++            len += 1; // imm8
++        return {len, true, rip};
++    }
++    if (p[0] == 0x62 || p[0] == 0x8f)
++        return {}; // EVEX / XOP (or pop r/m): not handled
++
++    size_t i      = 0;
++    bool   opsize = false;
++    while (p[i] == 0x66 || p[i] == 0xf2 || p[i] == 0xf3) {
++        opsize |= p[i] == 0x66;
++        ++i;
++    }
++    bool rexW = false;
++    if ((p[i] & 0xf0) == 0x40) {
++        rexW = p[i] & 0x08;
++        ++i;
++    }
++    const uint8_t op  = p[i++];
++    bool          rip = false;
++
++    if ((op >= 0x50 && op <= 0x5f) || op == 0x90)
++        return {i}; // push/pop reg, nop
++    switch (op) {
++        case 0x01: case 0x03: case 0x09: case 0x0b: case 0x21: case 0x23: case 0x29: case 0x2b:
++        case 0x31: case 0x33: case 0x39: case 0x3b: case 0x63: case 0x85: case 0x89: case 0x8b: case 0x8d: {
++            const size_t n = i + 1 + modrmExtra(p + i, rip);
++            return {n, false, rip};
++        }
++        case 0x83: case 0xc1: {
++            const size_t n = i + 1 + modrmExtra(p + i, rip) + 1;
++            return {n, false, rip};
++        }
++        case 0x81: case 0xc7: {
++            const size_t n = i + 1 + modrmExtra(p + i, rip) + (opsize ? 2 : 4);
++            return {n, false, rip};
++        }
++        case 0x0f: {
++            const uint8_t op2 = p[i++];
++            switch (op2) {
++                case 0x1f: case 0xb6: case 0xb7: case 0xbe: case 0xbf: case 0x10: case 0x11: case 0x28:
++                case 0x29: case 0x57: case 0xef: case 0x6f: case 0x7f: case 0xd6: {
++                    const size_t n = i + 1 + modrmExtra(p + i, rip);
++                    return {n, false, rip};
++                }
++                default: return {};
++            }
++        }
++        default: break;
++    }
++    if (op >= 0xb8 && op <= 0xbf)
++        return {i + (rexW ? 8u : (opsize ? 2u : 4u))}; // mov reg, imm
++    return {};
++}
++
++inline bool vexLead(uint8_t b) {
++    return b == 0xc4 || b == 0xc5 || b == 0x62 || b == 0x8f;
++}
++
++// Drop-in for HyprlandAPI::createFunctionHook(...) + hook(): returns a hooked CFunctionHook or throws
++inline CFunctionHook* hook(HANDLE handle, void* source, void* destination, const std::string& what) {
++    constexpr size_t JMP = 5; // Hyprland patches the source with "jmp rel32" and needs > 5 bytes
++    const auto*      src = static_cast<const uint8_t*>(source);
++    uint8_t          saved[HOOK_TRAMPOLINE_MAX_SIZE];
++    std::memcpy(saved, src, sizeof(saved));
++
++    // walk the prologue like Hyprland does (until more than 5 bytes are covered)
++    size_t off = 0;
++    bool   vex = false, rip = false, unknown = false;
++    while (off <= JMP) {
++        const auto in = decode(saved + off);
++        if (!in.len) {
++            unknown = true;
++            break;
++        }
++        vex |= in.vex;
++        rip |= in.ripRel;
++        off += in.len;
++    }
++
++    if (unknown) {
++        // udis86 decodes legacy code fine; it only breaks when a VEX/EVEX/XOP instruction starts in range
++        if (vex)
++            throw std::runtime_error(what + ": unsupported prologue (VEX + unknown instruction)");
++        for (size_t k = off; k <= JMP; ++k)
++            if (vexLead(saved[k]))
++                throw std::runtime_error(what + ": unsupported prologue (possible AVX instruction)");
++    } else if (vex && rip) {
++        throw std::runtime_error(what + ": unsupported prologue (AVX next to RIP-relative code)");
++    }
++
++    auto h = HyprlandAPI::createFunctionHook(handle, source, destination);
++    if (!h || !h->hook())
++        throw std::runtime_error(what + ": hook failed");
++    if (!vex)
++        return h; // exactly what Hyprland would have done
++
++    // How much Hyprland overwrote: jmp + NOP padding. Bytes past the last changed one are untouched
++    // (a trailing NOP that was already 0x90 is identical either way).
++    size_t patched = JMP;
++    for (size_t k = 0; k < sizeof(saved); ++k)
++        if (src[k] != saved[k])
++            patched = std::max(patched, k + 1);
++
++    // land trampoline = whole original instructions up to a real boundary >= patched, then jmp back
++    while (off < patched) {
++        const auto in = decode(saved + off);
++        if (!in.len || in.ripRel) {
++            h->unhook();
++            throw std::runtime_error(what + ": unsupported prologue (cannot cover the patched bytes)");
++        }
++        off += in.len;
++    }
++    if (off + JMP > HOOK_TRAMPOLINE_MAX_SIZE) {
++        h->unhook();
++        throw std::runtime_error(what + ": prologue too long for the trampoline");
++    }
++
++    auto*         tramp = static_cast<uint8_t*>(h->m_original);
++    const int64_t rel   = (int64_t)(src + off) - (int64_t)(tramp + off + JMP);
++    if (rel > INT32_MAX || rel < INT32_MIN) {
++        h->unhook();
++        throw std::runtime_error(what + ": trampoline too far from the source");
++    }
++    std::memcpy(tramp, saved, off);
++    tramp[off]         = 0xe9;
++    const int32_t r32 = (int32_t)rel;
++    std::memcpy(tramp + off + 1, &r32, 4);
++    __builtin___clear_cache((char*)tramp, (char*)tramp + off + JMP);
++    return h;
++}
++
++} // namespace hookfix
+diff --git a/plugins/livedrag/main.cpp b/plugins/livedrag/main.cpp
+index dba7d4d..7f3054d 100644
+--- a/plugins/livedrag/main.cpp
++++ b/plugins/livedrag/main.cpp
+@@ -29,6 +29,7 @@
+ #include <hyprland/src/managers/fullscreen/FullscreenController.hpp>
+ #include <hyprland/src/managers/input/InputManager.hpp>
+ #include <hyprland/src/plugins/PluginAPI.hpp>
++#include "../hookfix.hpp"
+ 
+ using namespace Layout;
+ using namespace Layout::Tiled;
+@@ -440,10 +441,7 @@ static CFunctionHook* hookFn(const std::string& name, const std::string& mustCon
+     for (auto const& f : HyprlandAPI::findFunctionsByName(PHANDLE, name)) {
+         if (f.demangled.find("::" + name + "(") == std::string::npos || f.demangled.find(mustContain) == std::string::npos)
+             continue;
+-        auto h = HyprlandAPI::createFunctionHook(PHANDLE, f.address, dst);
+-        if (!h || !h->hook())
+-            throw std::runtime_error("livedrag: failed to hook " + name);
+-        return h;
++        return hookfix::hook(PHANDLE, f.address, dst, "livedrag: " + name); // AVX-safe (see ../hookfix.hpp)
+     }
+     throw std::runtime_error("livedrag: symbol not found: " + name + " / " + mustContain);
+ }
+diff --git a/plugins/touchcanvas/main.cpp b/plugins/touchcanvas/main.cpp
+index 9449c4e..93e74f7 100644
+--- a/plugins/touchcanvas/main.cpp
++++ b/plugins/touchcanvas/main.cpp
+@@ -28,6 +28,7 @@
+ #include <hyprland/src/managers/input/InputManager.hpp>
+ #include <hyprland/src/output/Monitor.hpp>
+ #include <hyprland/src/plugins/HookSystem.hpp>
++#include "../hookfix.hpp"
+ #include <hyprland/src/plugins/PluginAPI.hpp>
+ #include <hyprland/src/render/Renderer.hpp>
+ #include <hyprland/src/render/pass/RectPassElement.hpp>
+@@ -442,10 +443,7 @@ static CFunctionHook* hookFn(const std::string& name, const std::string& mustCon
+     for (auto const& f : HyprlandAPI::findFunctionsByName(PHANDLE, name)) {
+         if (f.demangled.find("::" + name + "(") == std::string::npos || f.demangled.find(mustContain) == std::string::npos)
+             continue;
+-        auto h = HyprlandAPI::createFunctionHook(PHANDLE, f.address, dst);
+-        if (!h || !h->hook())
+-            throw std::runtime_error("touchcanvas: failed to hook " + name);
+-        return h;
++        return hookfix::hook(PHANDLE, f.address, dst, "touchcanvas: " + name); // AVX-safe (see ../hookfix.hpp)
+     }
+     throw std::runtime_error("touchcanvas: symbol not found: " + name);
+ }
+diff --git a/scripts/canvas_config.py b/scripts/canvas_config.py
+index e087f39..ae878e2 100755
+--- a/scripts/canvas_config.py
++++ b/scripts/canvas_config.py
+@@ -22,6 +22,7 @@ DEFAULTS = [
+         ("touch", "SUPER ALT", "touchpad pan/pinch (touchcanvas)"),
+         ("drag", "SUPER", "left drag moves a window, pans at the monitor edge; on empty desktop = drawterm"),
+         ("resize", "SUPER", "right drag resizes a window"),
++        ("exclude", "", "window classes (regex, e.g. 'resolve|blender') that keep the pan/zoom mouse input for themselves"),
+     ]),
+     ("keys", "Keyboard binds (false = off)", [
+         ("zoom_in", "SUPER + SPACE + X", None),
+diff --git a/scripts/infinite_desktop_core.py b/scripts/infinite_desktop_core.py
+index 749b093..7dcc54a 100755
+--- a/scripts/infinite_desktop_core.py
++++ b/scripts/infinite_desktop_core.py
+@@ -66,6 +66,17 @@ def g_button(gid):
+ def drag_active():
+     return g_button("win_drag")
+ 
++# canvaszoom `exclude` (gestures.exclude): apps under the cursor keep Alt+wheel / Alt-drag for themselves
++_excl_ipc = HyprSocket()
++
++def cursor_excluded():
++    return _excl_ipc.request("canvaszoom excluded").strip() == "1"
++
++pan_blocked = False   # decided when the pan modifiers go down: started over an excluded app
++
++def pan_held():
++    return g_held("pan") and not pan_blocked
++
+ load_gestures()
+ 
+ def pan_speed():
+@@ -266,7 +277,7 @@ def scan_devices():
+ 
+ 
+ def kbd_reader_device(path):
+-    global input_press_seq
++    global input_press_seq, pan_blocked
+     try:
+         fd = open(path, 'rb')
+     except Exception:
+@@ -291,10 +302,17 @@ def kbd_reader_device(path):
+             if name:
+                 if value == 1:
+                     held.add(name)
+-                    input_event()
+                 else:
+                     held.discard(name)
+-                    input_event()
++                # block until the app check below says otherwise (no pan frame slips through)
++                pan_blocked = g_held("pan")
++                input_event()
++        if name and pan_blocked:
++            excl = cursor_excluded()
++            with lock:
++                if g_held("pan"):
++                    pan_blocked = excl
++            input_event()
+ 
+     try:
+         fd.close()
+@@ -320,7 +338,7 @@ def mouse_reader_device(path):
+ 
+         # zoom gesture + wheel (up zooms in)
+         if etype == EV_REL and code == REL_WHEEL:
+-            if g_held("zoom"):
++            if g_held("zoom") and not cursor_excluded():
+                 zoomer.add_steps(value)
+             continue
+ 
+@@ -340,7 +358,7 @@ def mouse_reader_device(path):
+                 elif code == REL_Y:
+                     mouse_rel_y += value
+ 
+-                if g_held("pan"):
++                if pan_held():
+                     # screen px; the main loop converts them to world px at the current zoom
+                     sign = -1 if read_inverted() else 1
+                     if code == REL_X:
+@@ -482,7 +500,7 @@ main_wake = _magnet_wakes[2]
+ 
+ while True:
+     # idle (no pan, no glide): sleep until a modifier/button changes
+-    if not was_dragging and not glide_active and not g_held("pan"):
++    if not was_dragging and not glide_active and not pan_held():
+         main_wake.wait()
+         main_wake.clear()
+         last_t = time.monotonic()
+@@ -492,7 +510,7 @@ while True:
+     last_t = now
+ 
+     with lock:
+-        active_drag = g_held("pan")
++        active_drag = pan_held()
+         dx = acc_x
+         dy = acc_y
+         acc_x = 0.0

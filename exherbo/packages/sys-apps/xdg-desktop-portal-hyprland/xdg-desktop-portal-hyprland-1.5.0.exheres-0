@@ -1,0 +1,34 @@
+# Copyright 2026 Lisa Carrier <lisa.carrier@clever-cloud.com>
+# Distributed under the terms of the GNU General Public License v2
+
+require github [ user='hyprwm' tag=v${PV} ] cmake
+
+SUMMARY="xdg-desktop-portal backend for Hyprland"
+LICENCES="BSD-3"
+SLOT="0"
+PLATFORMS="~amd64"
+
+MYOPTIONS="systemd"
+
+DEPENDENCIES="
+    build:
+        dev-util/hyprwayland-scanner[>=0.4.2]
+    build+run:
+        dev-libs/hyprland-protocols[>=0.8.0]
+        dev-libs/hyprlang[>=0.2.0]
+        dev-libs/hyprutils[>=0.2.6]
+        dev-libs/sdbus-c++[>=2.0.0]
+        media/pipewire
+        sys-apps/util-linux [[ note = [ for libuuid ] ]]
+        sys-libs/wayland
+        sys-libs/wayland-protocols
+        x11-dri/libdrm
+        x11-dri/mesa
+        dev-libs/hyprtoolkit[>=0.6.0]
+    run:
+        sys-apps/xdg-desktop-portal
+"
+
+CMAKE_SRC_CONFIGURE_OPTIONS=(
+    'systemd -DSYSTEMD_SERVICES:BOOL=TRUE -DSYSTEMD_SERVICES:BOOL=FALSE'
+)

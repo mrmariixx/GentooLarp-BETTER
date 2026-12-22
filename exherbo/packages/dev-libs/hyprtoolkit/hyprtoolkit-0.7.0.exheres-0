@@ -1,0 +1,42 @@
+# Copyright 2026 Lisa Carrier <lisa.carrier@clever-cloud.com>
+# Distributed under the terms of the GNU General Public License v2
+
+require github [ user='hyprwm' tag=v${PV} ] cmake
+
+SUMMARY="A lightweight, performant GUI toolkit used by Hypr projects"
+HOMEPAGE="https://github.com/hyprwm/hyprtoolkit"
+
+LICENCES="BSD-3"
+SLOT="0"
+PLATFORMS="~amd64"
+MYOPTIONS=""
+
+DEPENDENCIES="
+    build:
+        dev-util/hyprwayland-scanner[>=0.4.5]
+    build+run:
+        dev-cpp/abseil
+        dev-libs/aquamarine[>=0.10.0]
+        dev-libs/hyprgraphics[>=0.4.0]
+        dev-libs/hyprlang[>=0.6.0]
+        dev-libs/hyprutils[>=0.14.2]
+        dev-libs/iniparser
+        dev-libs/libglvnd
+        sys-libs/wayland
+        sys-libs/wayland-protocols
+        x11-dri/libdrm
+        x11-dri/mesa
+        x11-libs/cairo
+        x11-libs/libxkbcommon
+        x11-libs/pango
+        x11-libs/pixman:1
+"
+
+# dev-libs/iniparser installs its header to include/iniparser/ but its
+# pkg-config only exports -I${includedir}, so the unqualified include fails to resolve
+src_prepare() {
+    cmake_src_prepare
+
+    edo sed -e 's,#include "iniparser.h",#include <iniparser/iniparser.h>,' \
+        -i "${CMAKE_SOURCE}"/src/system/Icons.cpp
+}

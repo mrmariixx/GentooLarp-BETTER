@@ -1,0 +1,37 @@
+#!/bin/sh
+# Region screenshot, annotated in the morphing bar (ScreenshotEditor.qml).
+# The screen is frozen the moment this runs: every monitor is grabbed at once and
+# the bar's picker (RegionSelect.qml) lets you choose from those stills.
+# Falls back to slurp + satty if the bar isn't running.
+shell=$(dirname "$(dirname "$(readlink -f "$0")")")
+dir="$HOME/.cache/quickshell-shot"
+mkdir -p "$dir"
+# Old shots and copied files are only needed while they're being edited.
+find "$dir" -type f -mmin +120 -delete 2>/dev/null
+
+prefix="$dir/freeze-$(date +%Y%m%d-%H%M%S-%N)"
+for m in $(hyprctl monitors | sed -n 's/^Monitor \([^ ]*\) .*/\1/p'); do
+	grim -o "$m" -t ppm "$prefix-$m.ppm" &
+done
+printf '{"monitors":%s,"clients":%s,"cursor":%s}\n' \
+	"$(hyprctl -j monitors)" "$(hyprctl -j clients)" "$(hyprctl -j cursorpos)" > "$prefix.json"
+wait
+
+result=$(qs -p "$shell/shell.qml" ipc call screenshot select "$prefix" 2>/dev/null)
+running=$?
+[ "$result" = true ] && exit 0
+rm -f "$prefix"-*.ppm "$prefix.json"
+# The bar is up but a picker is already open (the key was pressed again): nothing to do.
+[ $running -eq 0 ] && exit 0
+
+# Selection box in the theme's colours
+accent=$(sed -n 's/.*"barAccent": *"#\([0-9a-fA-F]\{6\}\)".*/\1/p' "$shell/colors.json")
+accent=${accent:-ffffff}
+
+geometry=$(slurp -d -b 00000066 -c "${accent}ff" -s "${accent}22" -w 2) || exit 0
+file="$dir/shot-$(date +%Y%m%d-%H%M%S-%N).ppm"
+grim -g "$geometry" -t ppm "$file" || exit 1
+
+exec satty --filename "$file" \
+	--output-filename "$(xdg-user-dir PICTURES 2>/dev/null || echo "$HOME/Pictures")/Screenshots/satty-$(date +%Y%m%d-%H%M%S).png" \
+	--copy-command wl-copy --early-exit

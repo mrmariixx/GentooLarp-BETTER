@@ -1,0 +1,31 @@
+# Copyright 2026 gentoolarp-shell contributors
+# Distributed under the terms of the GNU General Public License v2
+
+SUMMARY="JetBrains Mono with the Nerd Fonts icons"
+HOMEPAGE="https://www.nerdfonts.com"
+DOWNLOADS="https://github.com/ryanoasis/nerd-fonts/releases/download/v${PV}/JetBrainsMono.tar.xz -> ${PNV}.tar.xz"
+
+LICENCES="OFL-1.1"
+SLOT="0"
+PLATFORMS="~amd64"
+MYOPTIONS=""
+
+DEPENDENCIES="
+    run:
+        media-libs/fontconfig
+"
+
+WORK=${WORKBASE}
+
+src_install() {
+    insinto /usr/share/fonts/${PN}
+    doins *.ttf
+}
+
+pkg_postinst() {
+    fc-cache --system-only --force
+}
+
+pkg_postrm() {
+    fc-cache --system-only --force
+}

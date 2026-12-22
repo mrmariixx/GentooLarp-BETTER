@@ -1,0 +1,77 @@
+# Copyright 2025 Łukasz P. Michalik <lpmichalik@googlemail.com>
+# Distributed under the terms of the GNU General Public License v2
+
+require github [ user='hyprwm' suffix=tar.gz release=v${PV} pnv=source-v${PV} ] cmake toolchain-funcs
+SUMMARY="Hyprland is a 100% independent, dynamic tiling Wayland compositor that doesn't sacrifice on its looks."
+
+CMAKE_SOURCE="${WORKBASE}/hyprland-source"
+
+LICENCES="BSD-3"
+SLOT="0"
+PLATFORMS="~amd64"
+MYOPTIONS=""
+
+DEPENDENCIES="
+    build:
+        dev-libs/hyprland-protocols[>=0.8.0]
+    build+run:
+        dev-cpp/tomlplusplus
+        dev-lang/glslang
+        dev-lang/lua:5.5
+        dev-libs/aquamarine[>=0.15.0]
+        dev-libs/glaze[>=7.0.0&<8.0.0]
+        dev-libs/glib:2
+        dev-libs/hyprcursor[>=0.1.9]
+        dev-libs/hyprgraphics[>=0.5.1]
+        dev-libs/hyprlang[>=0.6.7]
+        dev-libs/hyprutils[>=0.14.3]
+        dev-libs/hyprwire[>=0.2.1]
+        dev-libs/libei
+        dev-libs/libglvnd
+        dev-libs/muparser
+        dev-libs/re2
+        dev-libs/udis86[>=1.7.2]
+        dev-util/hyprwayland-scanner[>=0.4.5]
+        media-libs/lcms2
+        media-libs/libcanberra
+        sys-apps/util-linux [[ note = [ for libuuid ] ]]
+        sys-libs/libinput[>=1.29]
+        sys-libs/readline
+        sys-libs/wayland-protocols[>=1.49]
+        sys-libs/wayland[>=1.22.91]
+        x11-dri/libdrm
+        x11-dri/mesa
+        x11-libs/cairo
+        x11-libs/libxcb
+        x11-libs/libXcursor
+        x11-libs/libxkbcommon[>=1.11.0]
+        x11-libs/pango
+        x11-libs/pixman:1
+        x11-utils/xcb-util-errors
+        x11-utils/xcb-util-wm
+    run:
+        x11-server/xwayland
+    recommendation:
+        dev-libs/hyprland-guiutils [[ description = [ Dialogs used by Hyprland, e.g. update and crash-report notifications ] ]]
+        sys-apps/xdg-desktop-portal-hyprland [[ description = [ xdg-desktop-portal backend providing screencast and screen sharing ] ]]
+"
+
+pkg_pretend() {
+    # Hyprland uses the C++26 standard, so both the compiler and the C++ standard
+    # library have to support it, cf.
+    # https://wiki.hypr.land/Getting-Started/Installation/
+    if cxx-is-gcc ; then
+        if ! ever at_least 16 "$(gxx-major-version)" ; then
+            eerror "sys-devel/gcc[>=16] is required to build ${PN}, which uses the C++26 standard."
+            eerror "The currently selected C++ compiler is gcc $(gxx-version)."
+            eerror "You can use 'eclectic gcc' to change the active compiler."
+            die
+        fi
+    elif cxx-is-clang ; then
+        if ! ever at_least 19 "$(clangxx-fullversion)" ; then
+            eerror "sys-devel/clang[>=19] is required to build ${PN}, which uses the C++26 standard."
+            eerror "The currently selected C++ compiler is clang $(clangxx-fullversion)."
+            die
+        fi
+    fi
+}

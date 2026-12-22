@@ -1,0 +1,36 @@
+# Copyright 2026 Lisa Carrier <lisa.carrier@clever-cloud.com>
+# Distributed under the terms of the GNU General Public License v2
+
+require github [ user='Kistler-Group' project='sdbus-cpp' tag=v${PV} ] cmake
+
+SUMMARY="High-level C++ D-Bus library for Linux, built on top of sd-bus"
+
+LICENCES="LGPL-2.1"
+SLOT="0"
+PLATFORMS="~amd64"
+
+MYOPTIONS="( providers: elogind systemd ) [[ number-selected = exactly-one ]]"
+
+DEPENDENCIES="
+    build:
+        dev-libs/expat
+    build+run:
+        providers:elogind? ( sys-auth/elogind )
+        providers:systemd? ( sys-apps/systemd )
+    test:
+        dev-cpp/gtest
+"
+
+CMAKE_SRC_CONFIGURE_PARAMS=(
+    -DSDBUSCPP_BUILD_DOCS:BOOL=FALSE
+)
+CMAKE_SRC_CONFIGURE_OPTIONS=(
+    'providers:elogind -DSDBUSCPP_SDBUS_LIB:STRING=elogind'
+    'providers:systemd -DSDBUSCPP_SDBUS_LIB:STRING=systemd'
+)
+CMAKE_SRC_CONFIGURE_TESTS=(
+    '-DSDBUSCPP_BUILD_TESTS:BOOL=TRUE -DSDBUSCPP_BUILD_TESTS:BOOL=FALSE'
+)
+CMAKE_SRC_TEST_PARAMS=(
+    --exclude-regex integration
+)

@@ -1,93 +1,287 @@
 # gentoolarp-shell
 
+A desktop shell for Hyprland, built with Quickshell, at home on Gentoo and Exherbo. There is one bar, and
+everything else grows out of it: the bar itself morphs into the app menu, the
+notification centre, the screenshot editor and so on, then settles back.
 
+## What's in it
 
-## Getting started
-
-To make it easy for you to get started with GitLab, here's a list of recommended next steps.
-
-Already a pro? Just edit this README.md and make it your own. Want to make it easy? [Use the template at the bottom](#editing-this-readme)!
-
-## Add your files
-
-* [Create](https://docs.gitlab.com/user/project/repository/web_editor/#create-a-file) or [upload](https://docs.gitlab.com/user/project/repository/web_editor/#upload-a-file) files
-* [Add files using the command line](https://docs.gitlab.com/topics/git/add_files/#add-files-to-a-git-repository) or push an existing Git repository with the following command:
-
-```
-cd existing_repo
-git remote add origin https://gitlab.com/gentoolarp-dev/gentoolarp-shell.git
-git branch -M main
-git push -uf origin main
-```
-
-## Integrate with your tools
-
-* [Set up project integrations](https://gitlab.com/gentoolarp-dev/gentoolarp-shell/-/settings/integrations)
-
-## Collaborate with your team
-
-* [Invite team members and collaborators](https://docs.gitlab.com/user/project/members/)
-* [Create a new merge request](https://docs.gitlab.com/user/project/merge_requests/creating_merge_requests/)
-* [Automatically close issues from merge requests](https://docs.gitlab.com/user/project/issues/managing_issues/#closing-issues-automatically)
-* [Enable merge request approvals](https://docs.gitlab.com/user/project/merge_requests/approvals/)
-* [Set auto-merge](https://docs.gitlab.com/user/project/merge_requests/auto_merge/)
-
-## Test and Deploy
-
-Use the built-in continuous integration in GitLab.
-
-* [Get started with GitLab CI/CD](https://docs.gitlab.com/ci/quick_start/)
-* [Analyze your code for known vulnerabilities with Static Application Security Testing (SAST)](https://docs.gitlab.com/user/application_security/sast/)
-* [Deploy to Kubernetes, Amazon EC2, or Amazon ECS using Auto Deploy](https://docs.gitlab.com/topics/autodevops/requirements/)
-* [Use pull-based deployments for improved Kubernetes management](https://docs.gitlab.com/user/clusters/agent/)
-* [Set up protected environments](https://docs.gitlab.com/ci/environments/protected_environments/)
-
-***
-
-# Editing this README
-
-When you're ready to make this README your own, just edit this file and use the handy template below (or feel free to structure it however you want - this is just a starting point!). Thanks to [makeareadme.com](https://www.makeareadme.com/) for this template.
-
-## Suggestions for a good README
-
-Every project is different, so consider which of these sections apply to yours. The sections used in the template are suggestions for most open source projects. Also keep in mind that while a README can be too long and detailed, too long is better than too short. If you think your README is too long, consider utilizing another form of documentation rather than cutting out information.
-
-## Name
-Choose a self-explaining name for your project.
-
-## Description
-Let people know what your project can do specifically. Provide context and add a link to any reference visitors might be unfamiliar with. A list of Features or a Background subsection can also be added here. If there are alternatives to your project, this is a good place to list differentiating factors.
-
-## Badges
-On some READMEs, you may see small images that convey metadata, such as whether or not all the tests are passing for the project. You can use Shields to add some to your README. Many services also have instructions for adding a badge.
-
-## Visuals
-Depending on what you are making, it can be a good idea to include screenshots or even a video (you'll frequently see GIFs rather than actual videos). Tools like ttygif can help, but check out Asciinema for a more sophisticated method.
+- **Setup wizard** for the first login: theme, windows, keyboard, screens, shortcuts, apps and more
+- **Infinite canvas** by [sarodscommits](https://codeberg.org/sarodscommits/hyprland-infinite-canvas), if you want it: workspaces without edges that you pan and zoom
+- **Bar**: workspaces, clock, system tray with an overflow folder, memory, CPU, temperature, battery and screen brightness, a live audio wave, microphone and notifications
+- **App menu** with search, most used first
+- **Notifications** with history, action buttons and do not disturb
+- **Calendar** with marked days, notes and reminders
+- **Media controls** for MPRIS players and mpd, with cover art and seeking
+- **Clipboard history** with image previews
+- **Screenshots**: pick a window, a monitor or a region, then crop, blur, draw and save or copy
+- **Themes**: still or live wallpapers that recolour the whole shell, and an editor to make your own from any picture or video
+- **Game mode**: no bar and no effects, while notifications, screenshots and the menus still open on top of the game
+- **Settings** window for the shell and for Hyprland, including a shortcut editor
+- **Lock screen** and **password prompt** (polkit) in the same style
 
 ## Installation
-Within a particular ecosystem, there may be a common way of installing things, such as using Yarn, NuGet, or Homebrew. However, consider the possibility that whoever is reading your README is a novice and would like more guidance. Listing specific steps helps remove ambiguity and gets people to using your project as quickly as possible. If it only runs in a specific context like a particular programming language version or operating system or has dependencies that have to be installed manually, also add a Requirements subsection.
 
-## Usage
-Use examples liberally, and show the expected output if you can. It's helpful to have inline the smallest example of usage that you can demonstrate, while providing links to more sophisticated examples if they are too long to reasonably include in the README.
+On Gentoo and Exherbo, also when the system was only just installed and has nothing but a console:
 
-## Support
-Tell people where they can go to for help. It can be any combination of an issue tracker, a chat room, an email address, etc.
+    curl -fsSLO https://gitlab.com/gentoolarp-dev/gentoolarp-shell/-/raw/main/install.sh
+    sh install.sh
 
-## Roadmap
-If you have ideas for releases in the future, it is a good idea to list them in the README.
+Run it as yourself or as root. It uses `doas`, `sudo` or `su`, whichever works, and asks for the
+password once. As root on a system without users it makes one. It shows what it is about to do and
+asks before it starts; `sh install.sh --plan` works out the whole list of packages without
+installing any. If it stops halfway, run it again and it carries on.
 
-## Contributing
-State if you are open to contributions and what your requirements are for accepting them.
+It installs Hyprland, Quickshell, PipeWire, the fonts and everything below, switches on D-Bus and
+elogind, puts the shell in `~/.config/quickshell` and, if there is no login screen, has the desktop
+start when you log in on the first console (`--no-login` leaves that out). A `~/.config/quickshell`
+that is there already is renamed, not overwritten. Restart, log in, and the setup wizard opens.
+It handles OpenRC, dinit and systemd. The kernel is up to you: it needs a driver for your graphics
+card. NVIDIA cards start on nouveau, since NVIDIA's own driver has to match your kernel.
 
-For people who want to make changes to your project, it's helpful to have some documentation on how to get started. Perhaps there is a script that they should run or some environment variables that they need to set. Make these steps explicit. These instructions could also be useful to your future self.
+**Gentoo**: most of it comes from Gentoo's binary packages, if they are set up. It adds the `guru` and
+`hyproverlay` overlays with everything in them masked except what is needed. What Portage wants
+changed goes to files called `gentoolarp-shell` in `/etc/portage/package.*`.
 
-You can also document commands to lint the code or run tests. These steps help to ensure high code quality and reduce the likelihood that the changes inadvertently break something. Having instructions for running tests is especially helpful if it requires external setup, such as starting a Selenium server for testing in a browser.
+**Exherbo**: everything is built from source, around 260 packages on a new system. That took about two
+hours on a fast 8-core desktop; expect most of a day on a laptop. It adds Exherbo's own repositories where needed, `mixi`, and
+`::gentoolarp` from the `exherbo` folder here, which has Quickshell and a current Hyprland.
+Options go to `/etc/paludis/options.conf.d/gentoolarp-shell.conf`. To get newer versions from
+`::gentoolarp` after updating the shell, run the installer again. The stages of
+December 2026 lack the setuid bits that `su`, `sudo` and `passwd` need; the installer puts them
+back, but on such a system you have to run it as root.
 
-## Authors and acknowledgment
-Show your appreciation to those who have contributed to the project.
+### What it needs
 
-## License
-For open source projects, say how it is licensed.
+The installer gets all of this. For other distributions:
 
-## Project status
-If you have run out of energy or time for your project, put a note at the top of the README saying that development has slowed down or stopped completely. Someone may choose to fork your project or volunteer to step in as a maintainer or owner, allowing your project to keep going. You can also make an explicit request for maintainers.
+- Hyprland with a Lua config (`hyprland.lua`). Versions still using `hyprland.conf` should mostly work but are not tested
+- [Quickshell](https://quickshell.org/docs/guide/install-setup/) 0.3 or newer, with PipeWire, PAM, polkit and tray support
+- Qt 6 Multimedia with its QML module, and the Qt 6 SVG plugin
+- PipeWire and WirePlumber
+- Python 3
+- Fonts: JetBrainsMono Nerd Font (icons, clock) and Inter
+
+These each add one feature, and the rest works without it:
+
+| Program | For |
+| --- | --- |
+| `cava` | the audio wave |
+| `cliphist`, `wl-clipboard`, `wtype` | clipboard history and pasting from it |
+| `grim`, ImageMagick (`magick`) | screenshots |
+| `ffmpeg` | theme previews, transitions, and matching colours to a wallpaper |
+| `mpc` | controlling mpd |
+| Pillow (Python) | small clipboard thumbnails |
+| `jq` | bringing back windows parked in the tray |
+| `git`, `g++`, `make`, `pkg-config`, Hyprland's headers, `python-evdev` | the infinite canvas |
+
+### By hand
+
+    git clone https://gitlab.com/gentoolarp-dev/gentoolarp-shell.git ~/.config/quickshell
+
+If you already have a `~/.config/quickshell`, move it out of the way first.
+
+Then, from within Hyprland:
+
+    ~/.config/quickshell/setup.py prepare
+
+Log out and in again, and the setup wizard opens. Stop other bars and notification
+daemons (waybar, mako, dunst) first, since only one program can show notifications.
+
+`prepare` adds the lines that load the shell to your `hyprland.lua`. The wizard sits beside
+your desktop and shows what you pick right away; if you leave before Apply, it all goes back.
+Apply copies your files to `~/.local/state/gentoolarp-shell` first, and puts them back if Hyprland
+finds a mistake in the result. Open the wizard again from Settings > Shell > Setup wizard.
+
+If your `hyprland.lua` already starts the shell itself, the wizard lists your own shortcuts
+to change. What you turn off there that `hyprland.lua` starts (the lock at boot, the canvas,
+clipboard history) is commented out, and comes back when you turn it on.
+
+To do without the wizard, add this line to the end of `~/.config/hypr/hyprland.lua`
+yourself. To only try the bar, run `qs`.
+
+    dofile(os.getenv("HOME") .. "/.config/quickshell/hypr/gentoolarp-shell.lua")
+
+### Infinite canvas
+
+Made by [sarodscommits](https://codeberg.org/sarodscommits/hyprland-infinite-canvas) and not
+part of this repository. The wizard's Fetch button downloads one tested version of it to
+`~/.local/share/gentoolarp-shell/infinite-canvas`, applies `patches/infinite-canvas.patch` and builds
+it, which takes a minute or two. It is built again after each Hyprland update. It needs Hyprland
+0.57 with a Lua config. Its mouse gestures need your user in the `input` group. The wizard asks
+for your password to do that, and programs you run can then read the keyboard and mouse
+directly.
+
+### Installing apps
+
+The wizard can install a terminal, browser or file manager from a short list, and whatever the
+infinite canvas or yin needs to build. This uses the distribution's package manager and
+asks for your password. It works on Gentoo and Exherbo. On Exherbo options that are needed go to
+`/etc/paludis/options.conf.d/gentoolarp-shell.conf`. On Gentoo, if a package needs
+USE or keyword changes, the wizard says which and stops. It edits `/etc/portage` in two cases:
+
+- a proprietary app (Chrome, Vivaldi) is marked as such, and accepting its terms is written to
+  `package.license/gentoolarp-shell`
+- `nvenc` or `vaapi` for ffmpeg and `wayland` for libva, when yin needs them, go to
+  `package.use/gentoolarp-shell`
+
+### Terminals
+
+foot, kitty, Ghostty and Alacritty get the shell's look if they have no settings of their own
+yet: font, padding, glass and the theme's colours, which change along with it. It is a file called
+`gentoolarp-shell` next to their config, included from there. Take that line out and the shell leaves
+the terminal alone. A config you already have is never changed.
+
+### Brightness of external monitors
+
+A laptop's own screen works right away. Most external monitors can be controlled
+too (DDC/CI, sometimes a switch in the monitor's menu), but need your permission first.
+The wizard can do this for you, or by hand:
+
+As root (`sudo` or `doas`):
+
+    sudo cp ~/.config/quickshell/udev/70-gentoolarp-shell-brightness.rules /etc/udev/rules.d/
+    sudo modprobe i2c-dev
+    sudo udevadm control --reload
+    sudo udevadm trigger -c add -s i2c-dev
+
+This lets programs run by whoever is logged in at the computer use the graphics
+card's I2C buses. The dot appears on the bar a few seconds later. It needs
+`elogind` or `systemd-logind`.
+
+## Shortcuts
+
+| Keys | |
+| --- | --- |
+| Super+D | App menu |
+| Super+N | Notifications |
+| Super+C | Clipboard history |
+| Super+I | Media controls |
+| Super+P | Themes |
+| Print | Screenshot |
+| Super+L | Lock |
+| Super+G | Game mode |
+| Volume and brightness keys | Change the level, with a big readout |
+
+They can be changed in the wizard, or under logo > Settings > Keyboard & mouse > Keybinds.
+
+The wizard can also set up shortcuts for windows:
+
+| Keys | |
+| --- | --- |
+| Super+T, Super+B, Super+E | Terminal, browser, files |
+| Super+Q, Super+Shift+Q | Close window, force quit |
+| Super+F, Super+V, Super+J | Fullscreen, float, turn the split |
+| Super+1 to 0, with Shift | Go to a workspace, take the window along |
+| Super+arrows, with Shift | Focus, move the window |
+| Super+drag, left or right | Move, resize |
+| Super+M | Log out |
+| Super+Y | Infinite canvas on or off |
+
+On the bar:
+
+- **Logo**: system info, app menu, settings, power
+- **Clock**: calendar
+- **Glowing dot**: scroll to change the brightness, click for the big readout
+- **Volume wave**: scroll to change the volume, click for media controls; click the speaker to mute
+- **Bell**: click for do not disturb, right-click for the notification history
+- **Tray icon**: click to open the app, right-click for its menu
+
+## Settings
+
+Logo > Settings > Shell has the bar's monitor, number of workspaces, clock
+format, readings, brightness, battery, scroll step, terminal, browser, file manager, locking and
+turning the screens off when left alone, screenshots folder and logo. They are
+kept in `~/.config/quickshell/config.json`, which you can also edit by hand;
+`ShellConfig.qml` lists every option.
+
+The other pages change Hyprland itself, live. They write their own file next to
+your `hyprland.lua` and never rewrite yours; to load that file at login, the
+window offers to add the lines for you.
+
+## Updating and backups
+
+Settings > Admin checks for updates and installs them, restarts the bar, shows
+what's missing and keeps backups. It backs up before every update, and goes back
+by itself if the new version won't start. The same from a terminal:
+
+    ~/.config/quickshell/admin.py check
+    ~/.config/quickshell/admin.py update
+
+Updates need the folder to be a git clone, as in the installation above. If you
+edited the shell's files, updating stops and leaves them alone.
+
+## Themes
+
+Settings > Themes, the wizard and Super+P all show the same themes. Three come with the shell.
+
+**Your own** takes a picture or video, copies it, and works out matching colours from it. Then,
+or later with the pencil, you can change them: take another colour from the wallpaper, build
+everything around one accent, or set each part by itself. The shell wears the changes as you
+make them; nothing is kept until Save. Changing a theme that came with the shell makes a copy.
+
+Each one is a folder in `~/.config/themes` with a `colors.json` and a wallpaper, so they can
+also be made, shared and edited by hand. From a terminal:
+
+    ~/.config/quickshell/theme-picker/themes.py create ~/Pictures/hills.jpg
+    ~/.config/quickshell/theme-picker/themes.py apply hills
+
+### Wallpapers
+
+The shell draws the wallpaper itself, still or video. Videos stop playing behind a fullscreen
+window. Under "Shown by" you can choose something else:
+
+- **[yin](https://github.com/SaverinOnRails/yin)** by SaverinOnRails (GPL 3), a separate
+  player for live wallpapers, and the better choice: with the same 1440p video it took 2.1% of
+  one core instead of 4.7%, and 191 MB of memory instead of 368. The wizard and Settings fetch
+  one tested version, apply `patches/yin.patch` and build it in `~/.local/share/gentoolarp-shell/yin`.
+  The patch makes it lighter, fixes colours and proportions, and lets it decode on NVIDIA cards
+  through the driver's own CUDA, so NVIDIA's CUDA toolkit isn't needed. If something else is
+  missing it is installed first; that can mean building ffmpeg again with `nvenc` or
+  `vaapi`. If yin can't show something, the built-in player steps in.
+- **Something else** leaves the wallpaper to you. This is also what happens by itself when
+  another wallpaper program is running. To have it follow the theme, make an executable
+  `~/.config/themes/on-switch`; it gets the theme's name and the path of its wallpaper:
+
+      #!/bin/sh
+      awww img "$2"
+
+Only one program draws the wallpaper. When you pick Built-in or yin, the wizard comments out
+the line in `hyprland.lua` that starts another one, and any that still runs is closed.
+
+## Game mode
+
+Super+G hides the bar, stops live wallpapers and turns off blur, shadows, gaps and animations.
+Notifications, screenshots, the app menu, clipboard, media controls and the volume readout still
+work, over a fullscreen game too; in between, the shell draws nothing. Press it again to go back.
+It lasts through a reload of Hyprland's config. `hypr/gamemode.lua` has what it changes. From
+a script: `qs ipc call gamemode on`, `off` or `toggle`.
+
+## Scripting
+
+Every panel can be driven from outside, for example:
+
+    qs ipc call launcher toggle
+    qs ipc call notifications dnd
+    qs ipc call brightness set 40
+    qs ipc show        # lists everything
+
+## If something is off
+
+`qs log` shows what the shell has to say. A reading that is missing from the bar
+means its sensor wasn't found; please open an issue with the output of
+`grep . /sys/class/hwmon/hwmon*/name`.
+
+No brightness dot on the bar? `qs ipc call brightness get` answers `no access` when the
+permission above is missing, and `none` when no screen can be controlled.
+
+## Licence
+
+GPL 2.0, see `LICENSE`. The infinite canvas is sarodscommits' work
+under the MIT licence, and `patches/infinite-canvas.patch` changes it under the same terms. yin is SaverinOnRails' work
+under the GPL 3, and so is `patches/yin.patch`. The emoji in
+`media/devil.png` is from Noto Emoji (SIL Open Font License 1.1). The Gentoo logo belongs to the Gentoo Foundation and is
+used under its own [terms](https://www.gentoo.org/inside-gentoo/foundation/name-logo-guidelines.html).
+The Exherbo zebrapig (`exherbo-logo.png`, `exherbo-zebrapig.png`) is © 2008 Ida Jensen, after a drawing by
+Christel Dahlskjaer, under [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/); the first is cropped from it.
+The packages in `exherbo/` started from ones by Exherbo's contributors, who are named in each file.

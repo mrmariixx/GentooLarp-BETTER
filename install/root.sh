@@ -1,0 +1,93 @@
+#!/bin/sh
+# What needs root, in one go so there is one password to type. install.sh runs it:
+#   root.sh gentoo|exherbo USER PLAN-ONLY GRAPHICS-CARDS
+set -eu
+umask 022
+[ "$(id -u)" = 0 ] || { echo "install.sh runs this" >&2; exit 1; }
+distro=$1 user=$2 plan_only=$3 gpus=$4
+[ "$plan_only" = 1 ] || plan_only=
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/host/bin:/opt/bin
+HOME=/root
+export PATH HOME
+shell=$(dirname "$(dirname "$(readlink -f "$0")")")
+log=/var/log/gentoolarp-shell-install.log
+
+say() { printf '\033[1;35m::\033[0m %s\n' "$*"; }
+fail() {
+	printf '\033[1;31m!!\033[0m %s\n   Everything it said is in %s\n' "$*" "$log" >&2
+	exit 1
+}
+
+exec 9>/run/gentoolarp-shell-install.lock
+if command -v flock >/dev/null && ! flock -n 9; then fail "It is already running"; fi
+echo "==== $(date)" >>"$log"
+
+# one job per core, but C++ this size takes up to 2 GB for each
+memory=$(awk '/^MemTotal/ { print int($2 / 1900000) }' /proc/meminfo)
+jobs=$(nproc)
+[ "$memory" -ge "$jobs" ] || jobs=$((memory > 0 ? memory : 1))
+
+free=$(df -Pk /var | awk 'NR == 2 { print int($4 / 1048576) }')
+need=12
+[ "$distro" = gentoo ] || need=25
+[ "$free" -ge "$need" ] || fail "It needs about $need GB on /var, and there is $free"
+
+online() { curl -fsS --max-time 15 -o /dev/null "$1" 2>/dev/null || wget -q -T 15 -O /dev/null "$1" 2>/dev/null; }
+online https://codeberg.org || online https://github.com || fail "No internet connection"
+
+# ---- packages ----
+
+. "$shell/install/$distro.sh"
+install_packages
+[ -z "$plan_only" ] || exit 0
+
+# ---- the user ----
+
+if ! id "$user" >/dev/null 2>&1; then
+	say "Making the user $user"
+	useradd -m -s /bin/bash "$user"
+	if [ -t 0 ]; then
+		until passwd "$user"; do :; done
+	else
+		say "Give $user a password with: passwd $user"
+	fi
+fi
+# whoever installs this may administer the computer from the desktop too
+id -nG "$user" | tr ' ' '\n' | grep -qx wheel || usermod -aG wheel "$user"
+
+# ---- services ----
+
+# PulseAudio is only there for its library: PipeWire does the sound
+if command -v pulseaudio >/dev/null; then
+	mkdir -p /etc/pulse/client.conf.d
+	echo "autospawn = no" >/etc/pulse/client.conf.d/gentoolarp-shell.conf
+fi
+
+service_failed() { say "Couldn't switch on $1. The desktop needs it, so have a look at that"; }
+if [ -d /run/systemd/system ] || { [ ! -d /run/openrc ] && [ "$(cat /proc/1/comm)" = systemd ]; }; then
+	systemctl --global disable pulseaudio.service pulseaudio.socket >>"$log" 2>&1 || true
+	systemctl --global enable pipewire.socket pipewire-pulse.socket wireplumber.service >>"$log" 2>&1 || service_failed "sound"
+elif command -v rc-update >/dev/null; then
+	rc-update add dbus default >>"$log" 2>&1 || service_failed dbus
+	[ ! -e /etc/init.d/elogind ] || rc-update add elogind boot >>"$log" 2>&1 || service_failed elogind
+	# not from inside a chroot, where nothing runs
+	if [ -e /run/openrc/softlevel ]; then
+		rc-service dbus start >>"$log" 2>&1 || service_failed dbus
+		[ ! -e /etc/init.d/elogind ] || rc-service elogind start >>"$log" 2>&1 || service_failed elogind
+	fi
+elif command -v dinitctl >/dev/null; then
+	for s in dbus elogind; do
+		for d in /etc/dinit.d /usr/lib/dinit.d /lib/dinit.d /usr/local/lib/dinit.d; do
+			[ -e "$d/$s" ] || continue
+			dinitctl enable "$s" >>"$log" 2>&1 || dinitctl --offline enable "$s" >>"$log" 2>&1 || service_failed $s
+			break
+		done
+	done
+fi
+if [ ! -d /run/systemd/system ] && [ ! -S /run/dbus/system_bus_socket ] && [ -d /sys/class/tty ]; then
+	say "D-Bus isn't running yet. See that your init starts it"
+fi
+
+if [ -z "$(ls /dev/dri 2>/dev/null)" ]; then
+	say "Your kernel has no driver for the graphics card loaded (/dev/dri is missing). The desktop won't start without one"
+fi

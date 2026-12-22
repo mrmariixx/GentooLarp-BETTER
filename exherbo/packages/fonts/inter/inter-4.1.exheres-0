@@ -1,0 +1,33 @@
+# Copyright 2026 gentoolarp-shell contributors
+# Distributed under the terms of the GNU General Public License v2
+
+SUMMARY="Inter, a typeface made for computer screens"
+HOMEPAGE="https://rsms.me/inter/"
+DOWNLOADS="https://github.com/rsms/${PN}/releases/download/v${PV}/Inter-${PV}.zip"
+
+LICENCES="OFL-1.1"
+SLOT="0"
+PLATFORMS="~amd64"
+MYOPTIONS=""
+
+DEPENDENCIES="
+    build:
+        virtual/unzip
+    run:
+        media-libs/fontconfig
+"
+
+WORK=${WORKBASE}
+
+src_install() {
+    insinto /usr/share/fonts/${PN}
+    doins Inter.ttc
+}
+
+pkg_postinst() {
+    fc-cache --system-only --force
+}
+
+pkg_postrm() {
+    fc-cache --system-only --force
+}
