@@ -43,9 +43,9 @@ that is there already is renamed, not overwritten. Restart, log in, and the setu
 It handles OpenRC, dinit and systemd. The kernel is up to you, it needs a driver for your graphics
 card. NVIDIA cards start on nouveau, since NVIDIA's own driver has to match your kernel.
 
-**Gentoo**: most of it comes from Gentoo's binary packages, if they are set up. It adds the `guru` and
-`hyproverlay` overlays with everything in them masked except what is needed. What Portage wants
-changed goes to files called `gentoolarp-shell` in `/etc/portage/package.*`.
+**Gentoo**: Will use source based ebuilds by default, although the --binary flag will target binaries wherever possible.
+It adds the `guru` and `hyproverlay` overlays with everything in them masked except what is needed.
+What Portage wants changed goes to files called `gentoolarp-shell` in `/etc/portage/package.*`.
 
 **Exherbo**: everything is built from source, around 260 packages on a new system. That took about two
 hours on a fast 8-core desktop; expect most of a day on a laptop. It adds Exherbo's own repositories where needed, `mixi`, and
