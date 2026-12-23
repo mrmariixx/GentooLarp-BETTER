@@ -1,10 +1,10 @@
 #!/bin/sh
 # What needs root, in one go so there is one password to type. install.sh runs it:
-#   root.sh gentoo|exherbo USER PLAN-ONLY GRAPHICS-CARDS
+#   root.sh gentoo|exherbo USER PLAN-ONLY GRAPHICS-CARDS BINARY
 set -eu
 umask 022
 [ "$(id -u)" = 0 ] || { echo "install.sh runs this" >&2; exit 1; }
-distro=$1 user=$2 plan_only=$3 gpus=$4
+distro=$1 user=$2 plan_only=$3 gpus=$4 binary=${5:-0}
 [ "$plan_only" = 1 ] || plan_only=
 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/host/bin:/opt/bin
 HOME=/root
@@ -28,8 +28,8 @@ jobs=$(nproc)
 [ "$memory" -ge "$jobs" ] || jobs=$((memory > 0 ? memory : 1))
 
 free=$(df -Pk /var | awk 'NR == 2 { print int($4 / 1048576) }')
-need=12
-[ "$distro" = gentoo ] || need=25
+need=25
+[ "$binary" = 0 ] || need=12
 [ "$free" -ge "$need" ] || fail "It needs about $need GB on /var, and there is $free"
 
 online() { curl -fsS --max-time 15 -o /dev/null "$1" 2>/dev/null || wget -q -T 15 -O /dev/null "$1" 2>/dev/null; }

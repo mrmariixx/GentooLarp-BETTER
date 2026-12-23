@@ -53,12 +53,27 @@ add_overlay() {
 }
 
 run_emerge() {
-	binary=
-	if [ -e /etc/portage/binrepos.conf ]; then
+	ready_made=
+	if [ "$binary" = 1 ] && [ -e /etc/portage/binrepos.conf ]; then
 		[ -d /etc/portage/gnupg ] || getuto >>"$log" 2>&1 || true
-		binary="--getbinpkg=y --binpkg-respect-use=y"
+		ready_made="--getbinpkg=y --binpkg-respect-use=y"
 	fi
-	emerge --ask=n --noreplace --color=n --nospinner --quiet-build=y --jobs="$parallel" --load-average="$(nproc)" $binary "$@" </dev/null
+	emerge --ask=n --noreplace --color=n --nospinner --quiet-build=y --jobs="$parallel" --load-average="$(nproc)" $ready_made "$@" </dev/null
+}
+
+# Built from source, some packages need each other. Portage says which one can do with less at first.
+# That goes into package.use with this mark, until everything is there and it can be built in full
+mark="# gentoolarp-shell: only during the installation"
+marked() { grep -shF "$mark" "$(conf package.use)" | sed 's/ .*//' | sort -u; }
+unmark() { sed -i "/$mark\$/d" "$(conf package.use)"; }
+
+# the first of its suggestions, one that changes nothing else if there is any
+break_circle() {
+	sed -n '/^It might be possible to break this cycle/,/^Note that/p' "$log.plan" | awk '
+		/^- .*\(Change USE: / { if (one != "") exit; one = $0; if (any == "") any = $0; next }
+		/might require USE changes on parent/ { one = "" }
+		END { print one != "" ? one : any }' |
+		sed -nE 's/^- ([a-z0-9-]+\/[A-Za-z0-9+_.-]+)-[0-9][^ -]*(-r[0-9]+)? \(Change USE: ([^)]*)\)$/\1 \3/p' | tr -d ','
 }
 
 hyprland_from_overlay="gui-wm/hyprland gui-libs/aquamarine gui-libs/hyprcursor gui-libs/hyprutils gui-libs/hyprwire gui-libs/hyprtoolkit
@@ -72,13 +87,19 @@ install_packages() {
 		emerge-webrsync >>"$log" 2>&1 || fail "Couldn't download Gentoo's package list"
 	fi
 	parallel=$(((jobs + 3) / 4))
+	# unless Portage was told already: not more at once than there is memory for
+	[ -n "$(portageq envvar MAKEOPTS)" ] || export MAKEOPTS="-j$jobs -l$(nproc)"
+	# scripts/setup-root does the same as here for what the wizard installs
+	if [ -z "${plan_only:-}" ]; then
+		mkdir -p /var/lib/gentoolarp-shell
+		rm -f /var/lib/gentoolarp-shell/binary
+		[ "$binary" = 0 ] || touch /var/lib/gentoolarp-shell/binary
+	fi
 
 	if ! command -v git >/dev/null; then
 		say "Installing git"
 		run_emerge dev-vcs/git >>"$log" 2>&1 || fail "Couldn't install git"
 	fi
-	# xdg-desktop-portal is built with it and doesn't say so, so a new system lacks it
-	[ -n "${plan_only:-}" ] || command -v glib-mkenums >/dev/null || run_emerge --oneshot dev-util/glib-utils >>"$log" 2>&1 || fail "Couldn't install glib-utils"
 	add_overlay guru https://github.com/gentoo-mirror/guru.git "$others_from_guru"
 	add_overlay hyproverlay https://codeberg.org/hyproverlay/hyproverlay.git "$hyprland_from_overlay"
 
@@ -132,6 +153,7 @@ install_packages() {
 	set -- --autounmask=y --autounmask-keep-keywords=y --autounmask-keep-masks=y --autounmask-license=n \
 		--autounmask-write=n --autounmask-backtrack=y --backtrack=100
 	rounds=0
+	unfinished=$(marked)
 	# shellcheck disable=SC2086
 	until run_emerge "$@" --pretend $packages >"$log.plan" 2>&1; do
 		cat "$log.plan" >>"$log"
@@ -140,18 +162,27 @@ install_packages() {
 			sed -nE 's/^- ([a-z0-9-]+\/[A-Za-z0-9+_.-]+)-[0-9][^ -]*(-r[0-9]+)?::.*\(Change USE: ([^,)]*)\)$/\1 \3/p' "$log.plan" | sed 's/ +/ /g'
 			sed -n '/USE changes are necessary to proceed/,/^$/p' "$log.plan" | grep -E '^[>=~]*[a-z0-9-]+/'
 		} | sort -u)
+		circle=$(break_circle)
+		[ -z "$circle" ] || flags=$(printf '%s\n' "$flags" | sed "\\|^$circle\$|d")
 		rounds=$((rounds + 1))
-		if [ -z "$testing$flags" ] || [ "$testing$flags" = "${before:-}" ] || [ "$rounds" -gt 40 ]; then
+		if [ -z "$testing$flags$circle" ] || [ "$testing$flags$circle" = "${before:-}" ] || [ "$rounds" -gt 40 ]; then
 			tail -40 "$log.plan"
 			fail "Portage can't work this out by itself"
 		fi
-		before=$testing$flags
-		printf '%s\n' "$testing" "$flags" | sed '/./!d; s/^/  /'
+		before=$testing$flags$circle
+		[ -z "$circle" ] || echo "$circle $mark" | remember package.use
+		printf '%s\n' "$testing" "$flags" "${circle:+$circle, at first}" | sed '/./!d; s/^/  /'
 		echo "$testing" | remember package.accept_keywords
 		echo "$flags" | remember package.use
 	done
-	say "$(grep -cE '^\[(ebuild|binary)' "$log.plan") packages, $(grep -cE '^\[ebuild' "$log.plan") of them to build here"
-	[ -z "${plan_only:-}" ] || return 0
+	say "$(grep -cE '^\[(ebuild|binary)' "$log.plan") packages, $(grep -cE '^\[ebuild' "$log.plan") of them to build"
+	if [ -n "${plan_only:-}" ]; then
+		[ -n "$unfinished" ] || unmark
+		return 0
+	fi
+	# xdg-desktop-portal is built with it and doesn't say so, so a new system lacks it
+	command -v glib-mkenums >/dev/null || run_emerge "$@" --oneshot dev-util/glib-utils 2>&1 | tee -a "$log" | progress
+	command -v glib-mkenums >/dev/null || fail "Couldn't install glib-utils"
 	# shellcheck disable=SC2086
 	run_emerge "$@" $packages 2>&1 | tee -a "$log" | progress
 	for p in $packages; do
@@ -160,6 +191,17 @@ install_packages() {
 			fail "A package didn't install. Run this again to carry on from there"
 		}
 	done
+	again=$(marked)
+	if [ -n "$again" ]; then
+		say "Building $(echo $again) in full"
+		lines=$(grep -shF "$mark" "$(conf package.use)")
+		unmark
+		# shellcheck disable=SC2086
+		run_emerge --selective=n --oneshot $again >>"$log" 2>&1 || {
+			echo "$lines" | remember package.use
+			fail "Couldn't build $(echo $again) again. Run this again to carry on from there"
+		}
+	fi
 }
 
 # ">>> Installing (3 of 120) dev-qt/qtbase-6.12.1::gentoo" is the only interesting kind of line

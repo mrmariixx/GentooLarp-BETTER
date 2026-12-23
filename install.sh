@@ -6,6 +6,7 @@
 #
 #   --user NAME   who it is for, when run as root; the user is made if there is none yet
 #   --yes         don't ask, go
+#   --binary      on Gentoo: take its ready-made packages where they fit, instead of building it all
 #   --plan        only work out what would be installed. Adds the repositories, installs nothing else
 #   --no-login    leave the login alone: don't start the desktop on the first console
 #
@@ -26,11 +27,12 @@ ask() { # question, default
 	answer=${answer:-$2}
 }
 
-yes=0 plan=0 login=1 user= part=all rest=
+yes=0 plan=0 binary=0 login=1 user= part=all rest=
 while [ $# -gt 0 ]; do
 	case $1 in
 	--yes) yes=1 ;;
 	--plan) plan=1 ;;
+	--binary) binary=1 ;;
 	--no-login) login=0 ;;
 	--user) shift; user=${1:?--user needs a name} ;;
 	--home-part) part=home ;;
@@ -129,6 +131,8 @@ case $distro in
 esac
 [ "$(uname -m)" = x86_64 ] || fail "Only for x86_64 so far"
 
+[ $binary = 0 ] || [ $distro = gentoo ] || fail "--binary is for Gentoo, Exherbo builds everything"
+
 me=$(id -u)
 if [ "$me" = 0 ]; then
 	if [ -z "$user" ]; then
@@ -190,6 +194,7 @@ cat <<EOF
   Installs    Hyprland, Quickshell, PipeWire, fonts and what they need
 EOF
 if [ $distro = gentoo ]; then
+	[ $binary = 1 ] && echo "  Packages    ready-made where they fit" || echo "  Packages    built from source (--binary for ready-made ones)"
 	echo "  Adds        the guru and hyproverlay overlays, masked except for what is needed"
 	echo "  Settings    /etc/portage/package.*/gentoolarp-shell"
 else
@@ -228,13 +233,13 @@ fi
 # ---- as root, then as the user ---------------------------------------------------------------
 
 root_part() {
-	set -- sh "$here/install/root.sh" "$distro" "$user" "$plan" "$gpus"
+	set -- sh "$here/install/root.sh" "$distro" "$user" "$plan" "$gpus" "$binary"
 	case $how in
 	'') "$@" ;;
 	doas | sudo) "$how" "$@" ;;
 	su)
 		say "The root password, please"
-		su root -c "sh '$(printf %s "$here" | sed "s/'/'\\\\''/g")/install/root.sh' $distro $user $plan '$gpus'" ;;
+		su root -c "sh '$(printf %s "$here" | sed "s/'/'\\\\''/g")/install/root.sh' $distro $user $plan '$gpus' $binary" ;;
 	esac
 }
 root_part || fail "Stopped. Once that is solved, run this again and it carries on"

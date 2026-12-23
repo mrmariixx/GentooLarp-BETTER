@@ -53,7 +53,7 @@ if [ "${1:-}" = packages ]; then
 		for t in $terms; do remember package.license "$t"; done
 		for u in $uses; do remember package.use "$u"; done
 		binary=
-		[ -e /etc/portage/binrepos.conf ] && binary="--getbinpkg=y --binpkg-respect-use=y"
+		[ -e /var/lib/gentoolarp-shell/binary ] && [ -e /etc/portage/binrepos.conf ] && binary="--getbinpkg=y --binpkg-respect-use=y"
 		exec emerge --ask=n --noreplace ${uses:+--changed-use} --autounmask=n --color=n --nospinner --quiet-build=y $binary "$@" </dev/null
 		;;
 	*" exherbo "*)
