@@ -798,6 +798,7 @@ ShellRoot {
         readonly property color ink: Qt.darker(Qt.hsla(accent.hslHue, accent.hslSaturation, 0.2, 1), 1.8)     // on the accent
         readonly property color warn: Qt.hsla(0.11, 0.85, 0.66, 1)
         readonly property color bad: Qt.hsla(0.98, 0.85, 0.68, 1)
+        readonly property color danger: "#ff2f3d"
         readonly property string font: "Inter"
         readonly property string icons: "JetBrainsMono Nerd Font"
         function a(col, v) { return Qt.rgba(col.r, col.g, col.b, v) }
@@ -2783,8 +2784,8 @@ options: (app.fresh ? [] : [["keep", "As they are"]]).concat([["springy", "Bounc
         readonly property var offers: (app.info?.offers[kind] ?? []).filter(o => !list.some(e => e[0] === o[1]))
         property string value
         property var asking: null        // a proprietary app, before it is installed
-        property real asked: 0           // a double click on the list must not accept anything
-        onAskingChanged: asked = Date.now()
+        property var held: null          // the same, still there while its warning folds away
+        onAskingChanged: if (asking) { held = asking; turn.from = shop.height }
         signal picked(string v)
         width: parent.width
         spacing: 9
@@ -2818,119 +2819,244 @@ options: (app.fresh ? [] : [["keep", "As they are"]]).concat([["springy", "Bounc
             Text { visible: !!ap.get && (ap.get.busy || ap.get.failed); width: Math.min(implicitWidth, ap.width); wrapMode: Text.Wrap; height: Math.max(42, implicitHeight); verticalAlignment: Text.AlignVCenter; text: ap.get?.note || "Starting"; font.family: pal.font; font.pixelSize: 14; color: ap.get?.failed ? pal.warn : pal.dim }
             Text { visible: ap.list.length === 0 && !ap.value && ap.offers.length === 0; height: 42; verticalAlignment: Text.AlignVCenter; text: "None installed"; font.family: pal.font; font.pixelSize: 14; color: pal.faint }
         }
-        Rectangle {
-            id: ask
-            visible: !!ap.asking
+        // the menu and the warning share this place, and turn into each other
+        Item {
+            id: turn
             width: ap.width
-            height: askCol.implicitHeight + 34
-            radius: 20
-            color: pal.a(pal.warn, 0.09)
-            border.width: 1
-            border.color: pal.a(pal.warn, 0.5)
-            readonly property var why: ap.asking?.[4] ?? ["", "", ""]
-            onVisibleChanged: if (visible) { askIn.restart(); no.forceActiveFocus() }
-            transformOrigin: Item.Top
-            NumberAnimation { id: askIn; target: ask; property: "scale"; from: 0.94; to: 1; duration: 260; easing.type: Easing.OutBack }
-            Column {
-                id: askCol
-                x: 20
-                y: 17
-                width: parent.width - 40
-                spacing: 8
-                Row {
-                    spacing: 9
-                    Text { anchors.verticalCenter: parent.verticalCenter; text: pal.g(0xF0026); font.family: pal.icons; font.pixelSize: 19; color: pal.warn }
-                    Text { anchors.verticalCenter: parent.verticalCenter; text: (ap.asking?.[2] ?? "") + " is proprietary"; font.family: pal.font; font.pixelSize: 15; font.weight: Font.DemiBold; color: pal.text }
+            property real from: 0            // the menu rolls up behind the warning, the place it takes doesn't
+            visible: shop.here || ask.visible
+            height: (ap.asking ? from : shop.here ? shop.height : 0) * (1 - pal.clamp(ask.t)) + ask.full * Math.max(0, ask.t)
+            Rectangle {
+                id: ask
+                readonly property real t: come.value
+                readonly property real full: askCol.y + askCol.implicitHeight + 18
+                readonly property var why: ap.held?.[4] ?? ["", "", ""]
+                property real beat: 0
+                visible: t > 0.005
+                enabled: !!ap.asking
+                width: ap.width
+                height: turn.height
+                radius: 20
+                opacity: pal.clamp(t * 1.7)
+                color: pal.mix(pal.room, pal.danger, 0.13 + 0.05 * beat)
+                Spring { id: come; omega: 13; zeta: ap.asking ? 0.82 : 1; target: ap.asking ? 1 : 0 }
+                onEnabledChanged: if (enabled) { terms.open = false; slam.restart(); no.forceActiveFocus() }
+                // it lands with a jolt
+                transform: Translate { id: jolt }
+                SequentialAnimation {
+                    id: slam
+                    PauseAnimation { duration: 150 }
+                    NumberAnimation { target: jolt; property: "x"; to: 7; duration: 45 }
+                    NumberAnimation { target: jolt; property: "x"; to: -6; duration: 60 }
+                    NumberAnimation { target: jolt; property: "x"; to: 3; duration: 60 }
+                    NumberAnimation { target: jolt; property: "x"; to: 0; duration: 90; easing.type: Easing.OutQuad }
                 }
-                Text { width: parent.width; wrapMode: Text.Wrap; text: ask.why[0] + " Installing it means you accept its terms. Your system keeps a note of that, in /etc/portage/package.license."; font.family: pal.font; font.pixelSize: 13; lineHeight: 1.15; color: pal.dim }
-                Item {
-                    width: parent.width
-                    height: 46
-                    Text {
-                        anchors.verticalCenter: parent.verticalCenter
-                        text: "Read the terms"
-                        font.family: pal.font
-                        font.pixelSize: 13
-                        font.underline: termsM.containsMouse
-                        color: pal.accent
-                        MouseArea { id: termsM; anchors.fill: parent; anchors.margins: -6; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: app.run(["xdg-open", ask.why[2]]) }
-                    }
-                    Row {
-                        anchors.right: parent.right
-                        anchors.verticalCenter: parent.verticalCenter
-                        spacing: 8
-                        Btn { id: no; text: "Cancel"; onClicked: ap.asking = null }
-                        Btn { text: "Accept & install"; onClicked: { if (Date.now() - ap.asked < 500) return; const offer = ap.asking; ap.asking = null; app.getApp(ap.kind, offer) } }
-                    }
+                SequentialAnimation on beat {
+                    running: ask.visible
+                    loops: Animation.Infinite
+                    NumberAnimation { to: 1; duration: 850; easing.type: Easing.InOutSine }
+                    NumberAnimation { to: 0; duration: 1150; easing.type: Easing.InOutSine }
                 }
-            }
-        }
-        // a button that unrolls into a menu of what can be installed
-        Rectangle {
-            id: shop
-            readonly property bool open: app.shop === ap.kind
-            readonly property real t: Math.max(0, unroll.value)
-            visible: ap.offers.length > 0 && !ap.get?.busy && !ap.asking
-            width: pal.lerp(shopName.implicitWidth + 78, ap.width, Math.min(1, t))
-            height: 42 + (ap.offers.length * 54 + 12) * t
-            radius: 21
-            clip: true
-            color: pal.a(pal.text, open ? 0.06 : shopM.containsMouse ? 0.13 : 0.075)
-            border.width: 1
-            border.color: pal.a(pal.accent, 0.45 * pal.clamp(t))
-            Behavior on color { ColorAnimation { duration: 160 } }
-            activeFocusOnTab: true
-            Keys.onSpacePressed: app.shop = open ? "" : ap.kind
-            Ring { shown: shop.activeFocus }
-            Spring { id: unroll; omega: 17; zeta: shop.open ? 0.76 : 1; target: shop.open ? 1 : 0 }
-            Text { x: 17; height: 42; verticalAlignment: Text.AlignVCenter; text: pal.g(0xF01DA); font.family: pal.icons; font.pixelSize: 18; color: pal.accent }
-            Text { id: shopName; x: 41; height: 42; verticalAlignment: Text.AlignVCenter; text: ap.list.length ? "Install another" : "Install " + ap.noun; font.family: pal.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: pal.text }
-            Text { x: parent.width - 32; height: 42; verticalAlignment: Text.AlignVCenter; text: pal.g(0xF0140); rotation: 180 * shop.t; font.family: pal.icons; font.pixelSize: 18; color: pal.dim }
-            MouseArea { id: shopM; width: parent.width; height: 42; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: app.shop = shop.open ? "" : ap.kind }
-            Repeater {
-                model: ap.offers
-                Rectangle {
-                    id: ware
-                    required property var modelData
-                    required property int index
-                    readonly property real t: pal.clamp(shop.t * 1.9 - 0.5 - index * 0.13)
-                    readonly property var closed: modelData[4] ?? null
-                    x: 8
-                    y: 46 + index * 54 - 12 * (1 - t)
-                    width: parent.width - 16
-                    height: 50
-                    radius: 15
-                    opacity: t
-                    visible: t > 0.01
-                    enabled: shop.open
-                    color: pal.a(pal.accent, wareM.containsMouse || activeFocus ? 0.18 : 0)
-                    Behavior on color { ColorAnimation { duration: 120 } }
-                    activeFocusOnTab: shop.open
-                    function take() { app.shop = ""; if (closed) ap.asking = modelData; else app.getApp(ap.kind, modelData) }
-                    Keys.onSpacePressed: take()
-                    Column {
-                        x: 14
-                        anchors.verticalCenter: parent.verticalCenter
-                        spacing: 1
+                ClippingRectangle {
+                    anchors.fill: parent
+                    radius: parent.radius
+                    color: "transparent"
+                    Item {
+                        id: tape
+                        width: parent.width
+                        height: 16
+                        clip: true
+                        Rectangle { anchors.fill: parent; color: "#0b0607" }
                         Row {
-                            spacing: 8
-                            Text { text: ware.modelData[2]; font.family: pal.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: pal.text }
-                            Rectangle {
-                                visible: !!ware.closed
-                                anchors.verticalCenter: parent.verticalCenter
-                                width: closedT.implicitWidth + 14
-                                height: 17
-                                radius: 8.5
-                                color: pal.a(pal.warn, 0.16)
-                                border.width: 1
-                                border.color: pal.a(pal.warn, 0.5)
-                                Text { id: closedT; anchors.centerIn: parent; text: "Proprietary"; font.family: pal.font; font.pixelSize: 10; font.weight: Font.DemiBold; color: pal.warn }
+                            x: -40
+                            spacing: 14
+                            NumberAnimation on x { running: ask.visible; from: -40; to: -12; duration: 1500; loops: Animation.Infinite }
+                            Repeater {
+                                model: Math.ceil(tape.width / 28) + 3
+                                Rectangle { y: -8; width: 14; height: 32; color: pal.danger; antialiasing: true; transform: Matrix4x4 { matrix: Qt.matrix4x4(1, -0.8, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1) } }
                             }
                         }
-                        Text { text: ware.modelData[3]; font.family: pal.font; font.pixelSize: 12; color: pal.dim }
                     }
-                    Text { anchors.right: parent.right; anchors.rightMargin: 14; anchors.verticalCenter: parent.verticalCenter; text: pal.g(0xF01DA); font.family: pal.icons; font.pixelSize: 19; color: wareM.containsMouse ? pal.accent : pal.faint }
-                    MouseArea { id: wareM; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: ware.take() }
+                    Rectangle {
+                        y: tape.height
+                        width: parent.width
+                        height: 120
+                        gradient: Gradient {
+                            GradientStop { position: 0; color: pal.a(pal.danger, 0.20 + 0.14 * ask.beat) }
+                            GradientStop { position: 1; color: pal.a(pal.danger, 0) }
+                        }
+                    }
+                    Column {
+                        id: askCol
+                        x: 22
+                        y: tape.height + 18
+                        width: parent.width - 44
+                        spacing: 12
+                        Row {
+                            spacing: 14
+                            Text { anchors.verticalCenter: parent.verticalCenter; text: pal.g(0xF068C); font.family: pal.icons; font.pixelSize: 42; color: pal.danger; scale: 1 + 0.07 * ask.beat }
+                            Column {
+                                anchors.verticalCenter: parent.verticalCenter
+                                spacing: 1
+                                Text { text: "Proprietary software"; font.family: pal.font; font.pixelSize: 11; font.weight: Font.Bold; font.letterSpacing: 2; font.capitalization: Font.AllUppercase; color: pal.danger }
+                                Text { text: ap.held?.[2] ?? ""; font.family: pal.font; font.pixelSize: 24; font.weight: Font.Bold; color: pal.text }
+                            }
+                        }
+                        Text { width: parent.width; wrapMode: Text.Wrap; text: ask.why[0] + " Installing it binds you to its terms."; font.family: pal.font; font.pixelSize: 14; lineHeight: 1.2; color: pal.a(pal.text, 0.82) }
+                        // its terms, right here: there may be no browser yet
+                        Rectangle {
+                            id: terms
+                            property bool open: false
+                            property string text: ""
+                            property string about: ""
+                            onOpenChanged: if (open && !reader.running && (!text || about !== ap.held[0])) { text = ""; about = ap.held[0]; reader.running = true }
+                            width: parent.width
+                            visible: height > 0.5
+                            height: 250 * Math.max(0, unfold.value)
+                            opacity: pal.clamp(unfold.value)
+                            radius: 13
+                            color: Qt.rgba(0, 0, 0, 0.36)
+                            clip: true
+                            Spring { id: unfold; omega: 15; zeta: 1; target: terms.open ? 1 : 0 }
+                            Process {
+                                id: reader
+                                command: ["python3", Quickshell.shellPath("setup.py"), "terms", terms.about]
+                                stdout: StdioCollector { onStreamFinished: if (text) { termsRoll.contentY = 0; terms.text = text.trim() } }
+                                onExited: code => { if (code !== 0) { terms.text = "Couldn't load it. It is at " + ask.why[2]; terms.about = "" } }
+                            }
+                            Flickable {
+                                id: termsRoll
+                                anchors.fill: parent
+                                contentHeight: termsT.implicitHeight + 28
+                                boundsBehavior: Flickable.StopAtBounds
+                                Text { id: termsT; x: 16; y: 14; width: parent.width - 36; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: terms.text || "Loading"; font.family: pal.font; font.pixelSize: 12; lineHeight: 1.25; color: pal.dim }
+                            }
+                            Rectangle {
+                                anchors.right: parent.right
+                                anchors.rightMargin: 5
+                                visible: termsRoll.contentHeight > termsRoll.height
+                                y: 8 + (parent.height - 16 - height) * pal.clamp(termsRoll.contentY / Math.max(1, termsRoll.contentHeight - termsRoll.height))
+                                width: 3
+                                height: 34
+                                radius: 1.5
+                                color: pal.a(pal.danger, 0.7)
+                            }
+                        }
+                        Item {
+                            width: parent.width
+                            height: 44
+                            Btn { quiet: true; x: -14; text: terms.open ? "Hide the terms" : "Read the terms"; onClicked: terms.open = !terms.open }
+                            Row {
+                                anchors.right: parent.right
+                                spacing: 8
+                                Btn { id: no; text: "Cancel"; onClicked: ap.asking = null }
+                                // held down, not clicked: nobody accepts this by accident
+                                Rectangle {
+                                    id: yes
+                                    property bool down: yesM.pressed
+                                    property bool key: false
+                                    readonly property bool holding: (down || key) && !!ap.asking
+                                    property real fill: 0
+                                    width: yesT.implicitWidth + 44
+                                    height: 42
+                                    radius: 21
+                                    color: pal.a(pal.danger, yesM.containsMouse ? 0.26 : 0.18)
+                                    border.width: 1
+                                    border.color: pal.a(pal.danger, 0.8)
+                                    scale: 1 - 0.04 * fill
+                                    activeFocusOnTab: true
+                                    onActiveFocusChanged: if (!activeFocus) key = false
+                                    onHoldingChanged: { drain.stop(); soak.stop(); if (holding) soak.start(); else drain.start() }
+                                    Keys.onPressed: e => { if (e.key === Qt.Key_Space || e.key === Qt.Key_Return || e.key === Qt.Key_Enter) { e.accepted = true; if (!e.isAutoRepeat) key = true } }
+                                    Keys.onReleased: e => { if (!e.isAutoRepeat && (e.key === Qt.Key_Space || e.key === Qt.Key_Return || e.key === Qt.Key_Enter)) { e.accepted = true; key = false } }
+                                    NumberAnimation { id: soak; target: yes; property: "fill"; to: 1; duration: 1500 * (1 - yes.fill); onFinished: { const offer = ap.asking; yes.key = false; ap.asking = null; if (offer) app.getApp(ap.kind, offer) } }
+                                    NumberAnimation { id: drain; target: yes; property: "fill"; to: 0; duration: 260; easing.type: Easing.OutCubic }
+                                    ClippingRectangle {
+                                        anchors.fill: parent
+                                        radius: parent.radius
+                                        color: "transparent"
+                                        Rectangle { width: parent.width * yes.fill; height: parent.height; color: pal.a(pal.danger, 0.75) }
+                                    }
+                                    Text { id: yesT; anchors.centerIn: parent; text: "Hold to accept"; font.family: pal.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: pal.text }
+                                    MouseArea { id: yesM; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor }
+                                    Ring { shown: yes.activeFocus }
+                                }
+                            }
+                        }
+                    }
+                }
+                Rectangle { anchors.fill: parent; radius: parent.radius; color: "transparent"; border.width: 1.5; border.color: pal.a(pal.danger, 0.5 + 0.5 * ask.beat) }
+            }
+            // a button that unrolls into a menu of what can be installed
+            Rectangle {
+                id: shop
+                readonly property bool open: app.shop === ap.kind
+                readonly property real t: Math.max(0, unroll.value)
+                visible: here && ask.t < 0.995
+                readonly property bool here: ap.offers.length > 0 && !ap.get?.busy
+                enabled: !ap.asking
+                opacity: pal.clamp(1 - ask.t * 2)
+                width: pal.lerp(shopName.implicitWidth + 78, ap.width, Math.min(1, t))
+                height: 42 + (ap.offers.length * 54 + 12) * t
+                radius: 21
+                clip: true
+                color: pal.a(pal.text, open ? 0.06 : shopM.containsMouse ? 0.13 : 0.075)
+                border.width: 1
+                border.color: pal.a(pal.accent, 0.45 * pal.clamp(t))
+                Behavior on color { ColorAnimation { duration: 160 } }
+                activeFocusOnTab: true
+                Keys.onSpacePressed: app.shop = open ? "" : ap.kind
+                Ring { shown: shop.activeFocus }
+                Spring { id: unroll; omega: 17; zeta: shop.open ? 0.76 : 1; target: shop.open ? 1 : 0 }
+                Text { x: 17; height: 42; verticalAlignment: Text.AlignVCenter; text: pal.g(0xF01DA); font.family: pal.icons; font.pixelSize: 18; color: pal.accent }
+                Text { id: shopName; x: 41; height: 42; verticalAlignment: Text.AlignVCenter; text: ap.list.length ? "Install another" : "Install " + ap.noun; font.family: pal.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: pal.text }
+                Text { x: parent.width - 32; height: 42; verticalAlignment: Text.AlignVCenter; text: pal.g(0xF0140); rotation: 180 * shop.t; font.family: pal.icons; font.pixelSize: 18; color: pal.dim }
+                MouseArea { id: shopM; width: parent.width; height: 42; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: app.shop = shop.open ? "" : ap.kind }
+                Repeater {
+                    model: ap.offers
+                    Rectangle {
+                        id: ware
+                        required property var modelData
+                        required property int index
+                        readonly property real t: pal.clamp(shop.t * 1.9 - 0.5 - index * 0.13)
+                        readonly property var closed: modelData[4] ?? null
+                        x: 8
+                        y: 46 + index * 54 - 12 * (1 - t)
+                        width: parent.width - 16
+                        height: 50
+                        radius: 15
+                        opacity: t
+                        visible: t > 0.01
+                        enabled: shop.open
+                        color: pal.a(pal.accent, wareM.containsMouse || activeFocus ? 0.18 : 0)
+                        Behavior on color { ColorAnimation { duration: 120 } }
+                        activeFocusOnTab: shop.open
+                        function take() { app.shop = ""; if (closed) ap.asking = modelData; else app.getApp(ap.kind, modelData) }
+                        Keys.onSpacePressed: take()
+                        Column {
+                            x: 14
+                            anchors.verticalCenter: parent.verticalCenter
+                            spacing: 1
+                            Row {
+                                spacing: 8
+                                Text { text: ware.modelData[2]; font.family: pal.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: pal.text }
+                                Rectangle {
+                                    visible: !!ware.closed
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    width: closedT.implicitWidth + 14
+                                    height: 17
+                                    radius: 8.5
+                                    color: pal.a(pal.danger, 0.16)
+                                    border.width: 1
+                                    border.color: pal.a(pal.danger, 0.5)
+                                    Text { id: closedT; anchors.centerIn: parent; text: "Proprietary"; font.family: pal.font; font.pixelSize: 10; font.weight: Font.DemiBold; color: pal.danger }
+                                }
+                            }
+                            Text { text: ware.modelData[3]; font.family: pal.font; font.pixelSize: 12; color: pal.dim }
+                        }
+                        Text { anchors.right: parent.right; anchors.rightMargin: 14; anchors.verticalCenter: parent.verticalCenter; text: pal.g(0xF01DA); font.family: pal.icons; font.pixelSize: 19; color: wareM.containsMouse ? pal.accent : pal.faint }
+                        MouseArea { id: wareM; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: ware.take() }
+                    }
                 }
             }
         }

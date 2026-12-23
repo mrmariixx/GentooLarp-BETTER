@@ -9,6 +9,7 @@ The wizard itself uses:
     setup.py apply      carry out the choices on stdin; prints one JSON object per step as it goes
     setup.py canvas     fetch the infinite canvas from its author and build it
     setup.py yin        the same for yin, a wallpaper player
+    setup.py terms p    the terms of a proprietary one, as text
     setup.py install p… install packages offered in `info`; --accept=LICENCE for proprietary ones
     setup.py done       don't open the wizard by itself any more
 
@@ -30,6 +31,8 @@ import sys
 import tempfile
 import threading
 import time
+import urllib.request
+from html.parser import HTMLParser
 
 ROOT = os.path.dirname(os.path.realpath(__file__))
 sys.dont_write_bytecode = True
@@ -128,7 +131,7 @@ PACKAGES = {
 # Proprietary apps: the wizard says so, and they are only installed once their terms are accepted.
 # package: [what is closed, licence as the package manager calls it, the terms]
 CLOSED = {
-    "www-client/google-chrome": ["Closed source, from Google. Nobody outside Google can check everything it does.", "google-chrome",
+    "www-client/google-chrome": ["Closed source, from an advertising company. Nobody outside Google can check everything it does.", "google-chrome",
                                  "https://www.google.com/chrome/terms/"],
     "www-client/vivaldi": ["Partly closed source, from Vivaldi Technologies: the interface can't be freely changed or shared.", "Vivaldi",
                            "https://vivaldi.com/privacy/vivaldi-end-user-license-agreement/"],
@@ -602,6 +605,53 @@ def installed_apps():
             (("terminal", TERMINALS), ("browser", BROWSERS), ("files", FILES))}
 
 
+class Words(HTMLParser):
+    """The readable part of a web page."""
+    SKIP = {"script", "style", "noscript", "nav", "header", "footer", "form", "svg", "button", "template", "title"}
+    BREAK = {"p", "div", "li", "ul", "ol", "h1", "h2", "h3", "h4", "h5", "h6", "br", "tr", "section", "article", "dt", "dd"}
+
+    def __init__(self):
+        super().__init__()
+        self.out, self.main, self.inside, self.skipping = [], [], 0, 0
+
+    def add(self, text):
+        self.out.append(text)
+        if self.inside:
+            self.main.append(text)
+
+    def handle_starttag(self, tag, attrs):
+        self.skipping += tag in self.SKIP
+        self.inside += tag == "main"
+        if tag in self.BREAK:
+            self.add("\n\u2022 " if tag == "li" else "\n" if tag == "br" else "\n\n")
+
+    def handle_endtag(self, tag):
+        self.skipping = max(0, self.skipping - (tag in self.SKIP))
+        if tag in self.BREAK:
+            self.add("\n")
+        self.inside = max(0, self.inside - (tag == "main"))
+
+    def handle_data(self, data):
+        if not self.skipping:
+            self.add(re.sub(r"\s+", " ", data))
+
+    def text(self):
+        text = "".join(self.main if len("".join(self.main)) > 1000 else self.out)
+        text = re.sub(r"[ \t]*\n[ \t]*", "\n", text)
+        text = re.sub(r"\u2022\n+(?=[^\u2022\s])", "\u2022 ", text)
+        text = re.sub(r"^[\u2022\s]*$", "", text, flags=re.M)      # lists of nothing but pictures
+        return re.sub(r"\n{3,}", "\n\n", text).strip()
+
+
+def terms(package):
+    """The terms of a proprietary app, as text: there may be no browser to read them in."""
+    request = urllib.request.Request(CLOSED[package][2], headers={"User-Agent": "Mozilla/5.0", "Accept-Language": "en"})
+    with urllib.request.urlopen(request, timeout=15) as page:
+        words = Words()
+        words.feed(page.read(4_000_000).decode("utf-8", "replace"))
+    return words.text()
+
+
 def offers():
     """Apps that could be installed: {kind: [[package, command, name, what it is like, [why closed, licence, terms] or None]]}."""
     if not shutil.which("pkexec"):
@@ -1067,6 +1117,9 @@ def main():
             style_terminals([c for p, c, _ in packages()["apps"]["terminal"] if p in sys.argv[2:]])
         say("install", "fail" if problem else "done", problem)
         print(json.dumps({"step": "end", "apps": installed_apps()}))
+        return
+    if sys.argv[1:2] == ["terms"] and len(sys.argv) == 3 and sys.argv[2] in CLOSED:
+        print(terms(sys.argv[2]))
         return
     if name == "canvas":
         problem = fetch_canvas()
