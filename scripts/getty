@@ -1,0 +1,38 @@
+#!/bin/sh
+# Stands before the login prompt on the first console (scripts/autologin puts it there):
+#   gentoolarp-getty THE USUAL COMMAND...
+# Once after every start it logs in whoever /etc/gentoolarp-autologin names, and the desktop opens
+# locked. After that, and whenever something isn't as it should be, it is the usual prompt.
+# Delete /etc/gentoolarp-autologin to have the prompt back for good.
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/host/bin
+export PATH
+name=/etc/gentoolarp-autologin
+mark=/run/gentoolarp-shell-login	# the desktop takes "lock" away once it has locked
+done=/run/gentoolarp-autologin.done
+
+has() { [ -f "$2" ] && grep -qE "$1" "$2"; }
+# only into a desktop that starts by itself and locks
+ready() {
+	home=$(getent passwd "$1" | cut -d: -f6)
+	[ -n "$home" ] && [ "$1" != root ] || return 1
+	has '^ *[^- ].*gentoolarp-shell\.lua' "$home/.config/hypr/hyprland.lua" || return 1
+	has "$mark" "$home/.config/quickshell/hypr/gentoolarp-shell.lua" || return 1
+	for f in .bash_profile .bash_login .profile .zprofile .config/fish/conf.d/gentoolarp-shell.fish; do
+		! has '^[^#]*quickshell/scripts/session' "$home/$f" || return 0
+	done
+	return 1
+}
+if [ "${1:-}" = --ready ]; then ready "$2"; exit; fi
+
+first() { for a; do [ "$a" != tty1 ] && [ "$a" != /dev/tty1 ] || return 0; done; return 1; }
+if [ ! -s "$name" ] || ! first "$@"; then exec "$@"; fi
+if [ -e "$done" ]; then rm -rf "$mark"; exec "$@"; fi
+: >"$done" || exec "$@"
+
+user=$(head -n 1 "$name")
+ready "$user" || exec "$@"
+rm -rf "$mark"
+mkdir -m 700 "$mark" && : >"$mark/lock" && chown -R "$user:" "$mark" || exec "$@"
+getty=$1
+shift
+exec "$getty" --autologin "$user" "$@"

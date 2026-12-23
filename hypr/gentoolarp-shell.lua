@@ -35,7 +35,14 @@ hl.on("hyprland.start", function()
 		hl.exec_cmd("wl-paste --type text --watch cliphist store")
 		hl.exec_cmd("wl-paste --type image --watch cliphist store")
 	end
-	if start.lock and not own.lock then hl.exec_cmd(q(shell .. "/scripts/lock")) end
+	-- logged in without a password (scripts/autologin): locked whatever the settings say, or logged out
+	local mark = "/run/gentoolarp-shell-login/lock"
+	local f = io.open(mark, "r")
+	if f then
+		f:close()
+		os.remove(mark)
+		hl.exec_cmd(q(shell .. "/scripts/lock") .. " || hyprctl dispatch 'hl.dsp.exit()'")
+	elseif start.lock and not own.lock then hl.exec_cmd(q(shell .. "/scripts/lock")) end
 end)
 
 ---- look ----

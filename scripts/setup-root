@@ -3,6 +3,8 @@
 #   brightness   lets whoever sits at the computer change external monitors' brightness
 #   input        puts the user in the input group, which the infinite canvas needs to see
 #                its mouse gestures (programs of that user can then read keyboard and mouse)
+#   autologin    logs the user in on the first console after a start, to the lock screen;
+#                autologin-off undoes it
 #   packages p…  installs these with the distribution's package manager;
 #                --accept=PACKAGE=LICENCE first, for a proprietary one whose terms were accepted;
 #                --use=PACKAGE=FLAG for one that has to be built with something;
@@ -77,6 +79,8 @@ for what; do
 		user=$(id -nu "${PKEXEC_UID:?run me with pkexec}")
 		usermod -aG input "$user"
 		;;
+	autologin) "$shell/scripts/autologin" on "$(id -nu "${PKEXEC_UID:?run me with pkexec}")" ;;
+	autologin-off) "$shell/scripts/autologin" off ;;
 	*) echo "don't know $what" >&2; exit 1 ;;
 	esac
 done

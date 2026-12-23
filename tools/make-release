@@ -16,7 +16,7 @@ cd "$src"
 
 # every component in qmldir, plus the programs and data next to them
 files="qmldir shell.qml settings.qml setup.qml wallpaper.qml lock.qml polkit.qml SettingsFile.js setup.py clipboard.py sysinfo.py admin.py brightness.py udev/70-gentoolarp-shell-brightness.rules cava.conf
-	gentoo-logo.png exherbo-logo.png exherbo-zebrapig.png install.sh README.md LICENSE scripts/lock scripts/screenshot scripts/tray-park.sh scripts/open scripts/setup-root scripts/session scripts/audio
+	gentoo-logo.png exherbo-logo.png exherbo-zebrapig.png install.sh README.md LICENSE scripts/lock scripts/screenshot scripts/tray-park.sh scripts/open scripts/setup-root scripts/session scripts/autologin scripts/getty scripts/audio
 	theme-picker/themes.py theme-picker/player.py theme-picker/terminals.py theme-picker/palette.py hypr/gentoolarp-shell.lua hypr/motion.lua hypr/gamemode.lua hypr/shell-settings-pre.lua
 	shaders/wallfade.frag shaders/wallfade.frag.qsb
 	shaders/lightball.frag shaders/lightball.frag.qsb

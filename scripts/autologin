@@ -1,0 +1,74 @@
+#!/bin/sh
+# Logging in by itself on the first console, a switch in the setup wizard:
+#   autologin check USER   says whether it can work here; needs no root
+#   autologin on USER      scripts/setup-root runs these two
+#   autologin off
+set -eu
+PATH=/usr/sbin:/usr/bin:/sbin:/bin:/usr/host/bin
+export PATH
+here=$(dirname "$(readlink -f "$0")")
+getty=/usr/local/sbin/gentoolarp-getty
+name=/etc/gentoolarp-autologin
+fail() { echo "$*" >&2; exit 1; }
+
+display_manager() {
+	for d in sddm gdm lightdm greetd ly lxdm lemurs emptty display-manager; do
+		[ ! -e "/etc/runlevels/default/$d" ] && [ ! -e "/etc/dinit.d/boot.d/$d" ] || return 0
+	done
+	[ -e /etc/systemd/system/display-manager.service ]
+}
+
+keep() { [ -e "$1.before-gentoolarp" ] || cp -p "$1" "$1.before-gentoolarp"; }
+# Puts our getty before the usual one on the first console, however this system starts that.
+# With "check" it only looks.
+first_console() {
+	case $(cat /proc/1/comm) in
+	systemd)
+		[ "$1" = on ] || return 0
+		mkdir -p /etc/systemd/system/getty@tty1.service.d
+		printf '[Service]\nExecStart=\nExecStart=-%s %s --noclear tty1 linux\n' "$getty" "$(command -v agetty)" \
+			>/etc/systemd/system/getty@tty1.service.d/gentoolarp-shell.conf
+		;;
+	dinit)
+		for d in /etc/dinit.d /usr/local/lib/dinit.d /lib/dinit.d /usr/lib/dinit.d; do
+			for f in "$d"/*; do
+				[ -f "$f" ] || continue
+				case $f in *@* | *.before-gentoolarp) continue ;; esac
+				! grep -qs "^ *command *[=:] *$getty " "$f" || return 0
+				grep -qsE '^ *command *[=:] *[^ ]*agetty .*tty(1|\$1|\$\{1\})( |$)' "$f" || continue
+				to=/etc/dinit.d/${f##*/}
+				[ "$f" = "$to" ] || [ ! -e "$to" ] || continue
+				[ "$1" = on ] || return 0
+				if [ "$f" = "$to" ]; then keep "$f"; else cp "$f" "$to"; fi
+				sed -i "s#^\( *command *[=:] *\)#\1$getty #" "$to"
+				return 0
+			done
+		done
+		return 1
+		;;
+	*)
+		! grep -qs "^[^#]*:$getty " /etc/inittab || return 0
+		grep -qsE '^[^#:]*:[^:]*:respawn:[^ ]*agetty .*tty1( |$)' /etc/inittab || return 1
+		[ "$1" = on ] || return 0
+		keep /etc/inittab
+		sed -i "/^[^#:]*:[^:]*:respawn:[^ ]*agetty .*tty1\( \|\$\)/s#:respawn:#:respawn:$getty #" /etc/inittab
+		;;
+	esac
+}
+
+case ${1:-} in
+check)
+	! display_manager && first_console check && "$here/getty" --ready "$2"
+	;;
+on)
+	! display_manager || fail "There is a login screen already"
+	# the lock screen has to be able to let them back in
+	case $(getent shadow "$2" | cut -d: -f2) in '' | '!'* | '*'*) fail "$2 has no password" ;; esac
+	mkdir -p "${getty%/*}"
+	install -m 755 -o root -g root "$here/getty" "$getty"
+	first_console on || fail "Couldn't find what starts the first console"
+	echo "$2" >"$name"
+	;;
+off) rm -f "$name" ;;
+*) exit 1 ;;
+esac

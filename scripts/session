@@ -6,6 +6,10 @@ session_log=${XDG_STATE_HOME:-$HOME/.local/state}/gentoolarp-shell/session.log
 mkdir -p "$(dirname "$session_log")"
 if command -v start-hyprland >/dev/null 2>&1; then session_start=start-hyprland; else session_start=Hyprland; fi
 
+# logged in without a password: this console must not be left open, whatever happens
+session_open=
+if [ -e /run/gentoolarp-shell-login/lock ]; then session_open=1; stty -isig; fi
+
 session_since=$(date +%s)
 if [ -n "$DBUS_SESSION_BUS_ADDRESS" ] || [ -S "$XDG_RUNTIME_DIR/bus" ]; then
 	"$session_start" >"$session_log" 2>&1
@@ -16,3 +20,4 @@ fi
 if [ $(($(date +%s) - session_since)) -ge 10 ]; then exit 0; fi
 echo "The desktop didn't start. What it said is in $session_log, the end of it:"
 tail -n 15 "$session_log"
+if [ -n "$session_open" ]; then sleep 10; exit 0; fi

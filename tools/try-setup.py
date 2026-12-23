@@ -107,6 +107,7 @@ def apply(plan):
 real.installed_apps, real.install, real.fetch_canvas, real.canvas_info = installed_apps, install, fetch_canvas, canvas_info
 real.fetch_yin, real.yin_info, real.apply = fetch_yin, yin_info, apply
 real.external_brightness = lambda: "brightness" not in played()
+real.autologin = lambda: {"on": "autologin" in played(), "can": True}
 real.groups = lambda session: real_groups(session) - (set() if "input" in played() else {"input"})
 
 if __name__ == "__main__":

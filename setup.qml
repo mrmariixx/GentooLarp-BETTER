@@ -164,7 +164,7 @@ ShellRoot {
             terminal: has(i.apps.terminal, shell("terminal")), browser: has(i.apps.browser, shell("browser")), files: has(i.apps.files, shell("files")),
             // lock
             lockAfter: ShellConfig.lockAfter, screenOffAfter: ShellConfig.screenOffAfter,
-            lockLogin: i.own.lock || (auto.lock ?? false), polkit: i.own.polkit || !i.agent, clipboard: i.own.clipboard || !i.off.includes("clipboard") && (auto.clipboard ?? i.cliphist),
+            lockLogin: i.own.lock || (auto.lock ?? false), autologin: i.autologin.on, polkit: i.own.polkit || !i.agent, clipboard: i.own.clipboard || !i.off.includes("clipboard") && (auto.clipboard ?? i.cliphist),
             // the user's own shortcuts: where they are now, by where hyprland.lua has them
             mine: i.ownBinds.reduce((all, b) => { all[b.id] = b.keys; return all }, {})
         }
@@ -617,6 +617,7 @@ ShellRoot {
         const permissions = []
         if (c.allowBrightness && c.brightness) permissions.push("brightness")
         if (c.canvas && !info.canvas.input) permissions.push("input")
+        if (c.autologin !== info.autologin.on) permissions.push(c.autologin ? "autologin" : "autologin-off")
         const settings = { overrides: overrides, original: original, keybinds: kb }
         return { lua: lua, theme: c.theme && c.theme !== themeShown ? c.theme : "", shell: shell, setup: setup, canvas: setup.canvas,
                  settings: settings, settingsLua: Format.luaFile(settings), permissions: permissions }
@@ -627,7 +628,7 @@ ShellRoot {
     property bool relogin: false
     readonly property var jobs: {
         const out = []
-        if (c.allowBrightness && c.brightness || c.canvas && ready && !info.canvas.input) out.push(["permissions", "Permission"])
+        if (c.allowBrightness && c.brightness || c.canvas && ready && !info.canvas.input || ready && c.autologin !== info.autologin.on) out.push(["permissions", "Permission"])
         if (c.canvas && ready && !info.canvas.installed) out.push(["canvas", "Infinite canvas"])
         out.push(["settings", "Settings"])
         if (c.theme && c.theme !== themeShown) out.push(["theme", "Theme"])
@@ -2297,7 +2298,8 @@ options: (app.fresh ? [] : [["keep", "As they are"]]).concat([["springy", "Bounc
                 width: parent.width
                 spacing: 7
                 Title { text: "Locking" }
-                Rise { order: 1; height: 48; visible: app.lua; Opt { label: "Lock at boot"; help: ["Shows the lock screen as soon as the desktop starts. Useful if your computer logs in by itself."]; Switch { on: app.c.lockLogin; onToggled: app.pick("lockLogin", !app.c.lockLogin) } } }
+                Rise { order: 1; height: 48; visible: app.lua && app.info.autologin.can; Opt { label: "Autologin"; help: ["Skips the text login and goes straight to the lock screen."]; Switch { on: app.c.autologin; onToggled: app.pick("autologin", !app.c.autologin) } } }
+                Rise { order: 1; height: 48; visible: app.lua && !app.c.autologin; Opt { label: "Lock at boot"; help: ["Shows the lock screen as soon as the desktop starts. Useful if something else logs you in."]; Switch { on: app.c.lockLogin; onToggled: app.pick("lockLogin", !app.c.lockLogin) } } }
                 Rise { order: 1; height: 48; Opt { label: "Lock after"; help: ["Asks for your password when nothing has been touched for this many minutes."]; Choice { options: [[0, "Never"], [5, "5"], [10, "10"], [15, "15"], [30, "30 min"]]; value: app.c.lockAfter; onPicked: v => app.pick("lockAfter", v) } } }
                 Rise { order: 2; height: 48; Opt { label: "Screen off after"; help: ["Turns the screens off when nothing has been touched for this many minutes."]; Choice { options: [[0, "Never"], [5, "5"], [10, "10"], [15, "15"], [30, "30 min"]]; value: app.c.screenOffAfter; onPicked: v => app.pick("screenOffAfter", v) } } }
             }
@@ -2324,7 +2326,7 @@ options: (app.fresh ? [] : [["keep", "As they are"]]).concat([["springy", "Bounc
                     screens: m ? Math.round(c.screens[m.name].scale * 100) + "%, " + c.screens[m.name].rate + " Hz" : "",
                     keys: (c.windows && !app.handmade ? "Preset" : "Mine") + (changed ? ", " + changed + " changed" : ""),
                     apps: [name("terminal", c.terminal), name("browser", c.browser)].filter(x => x).join(", ") || "None found",
-                    lock: [c.lockLogin ? "at boot" : "", c.lockAfter ? "after " + mins(c.lockAfter) : ""].filter(x => x).join(", ").replace(/^./, x => x.toUpperCase()) || "By hand"
+                    lock: [c.autologin ? "autologin" : c.lockLogin ? "at boot" : "", c.lockAfter ? "after " + mins(c.lockAfter) : ""].filter(x => x).join(", ").replace(/^./, x => x.toUpperCase()) || "By hand"
                 }
             }
             readonly property var notes: {

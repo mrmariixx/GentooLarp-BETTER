@@ -681,6 +681,13 @@ def groups(session):
     return {g.gr_name for g in grp.getgrall() if user.pw_name in g.gr_mem or g.gr_gid == user.pw_gid}
 
 
+def autologin():
+    """Whether this user is logged in without a password at the start, and whether that can be had here."""
+    user = pwd.getpwuid(os.getuid()).pw_name
+    on = read("/etc/gentoolarp-autologin").strip() == user
+    return {"on": on, "can": on or bool(shutil.which("pkexec")) and run(os.path.join(ROOT, "scripts/autologin"), "check", user)[0] == 0}
+
+
 def external_brightness():
     """True when a monitor would need the udev rule before its brightness can be changed."""
     if os.path.exists("/etc/udev/rules.d/70-gentoolarp-shell-brightness.rules"):
@@ -715,7 +722,7 @@ def info():
         "apps": installed_apps(), "offers": offers(),
         "actions": ours, "binds": foreign_binds(ours),
         "swipe": bool(re.search(r"^(?!\s*--)\s*hl\.gesture\(", main, re.M)),
-        "canvas": canvas_info(), "yin": yin_info(), "externalBrightness": external_brightness(),
+        "canvas": canvas_info(), "yin": yin_info(), "externalBrightness": external_brightness(), "autologin": autologin(),
         "rivals": sorted(running & RIVALS), "agent": bool(running & AGENTS), "pkexec": bool(shutil.which("pkexec")),
         "cliphist": bool(shutil.which("cliphist") and shutil.which("wl-paste")),
         "setup": load_json(os.path.join(CONFIG, "gentoolarp-setup.json")),
@@ -767,7 +774,7 @@ def reload_hyprland():
 
 
 def allow(wanted):
-    """The two things only root can do, with one password prompt for both."""
+    """The things only root can do, with one password prompt for all."""
     code, _, err = run("pkexec", os.path.join(ROOT, "scripts/setup-root"), *wanted, timeout=300)
     if code == 0:
         return "done", ""
@@ -1023,7 +1030,7 @@ def apply(plan):
     relogin = False
     taken = {b["keys"].lower() for b in foreign_binds(actions())}
 
-    wanted = [p for p in plan.get("permissions", []) if p in ("brightness", "input")]
+    wanted = [p for p in plan.get("permissions", []) if p in ("brightness", "input", "autologin", "autologin-off")]
     if wanted:
         say("permissions", "busy")
         state, note = allow(wanted)
