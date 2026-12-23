@@ -1,6 +1,9 @@
 # CAUTION: THIS IS VIBECODED SLOP
 this is _heavily_ AI assisted, almost everything except for the original status bar has been assisted with AI, this is therefore completely your responsibility to run. I'll be honest here: I have no idea what half of this code does, and therefore you need to run it with that info in mind, I run all of this code personally on my machines, but you can still expect a ton of issues. Thank you :)
 
+## small note:
+_this is a pre-release version and is therefore even more unstable / unreliable than the state I plan on getting it to in the future, running into issues is extremely likely and should be expected._
+
 # gentoolarp-shell
 
 A desktop shell for Hyprland, built with Quickshell, currently supports Gentoo and Exherbo officially (although you can try on anything of course, welcome to open source).
@@ -278,8 +281,6 @@ means its sensor wasn't found; please open an issue with the output of
 
 No brightness dot on the bar? `qs ipc call brightness get` answers `no access` when the
 permission above is missing, and `none` when no screen can be controlled.
-
-_small note: this is currently a pre-release version uploaded for me to test, the code is here so do whatever you want with it, but again this is a prerelease version so it probably will not work._
 
 ## Licence
 
