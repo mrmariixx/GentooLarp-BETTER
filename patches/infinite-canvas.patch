@@ -133,10 +133,10 @@ index 41aae72..e706307 100644
      g_blurFix       = g_cfg.blurFix->value();
 diff --git a/plugins/hookfix.hpp b/plugins/hookfix.hpp
 new file mode 100644
-index 0000000..586f06f
+index 0000000..27e1a0c
 --- /dev/null
 +++ b/plugins/hookfix.hpp
-@@ -0,0 +1,197 @@
+@@ -0,0 +1,227 @@
 +#pragma once
 +// Safe function hooks for Hyprland builds whose prologues contain AVX code (e.g. Gentoo -march=znver5).
 +//
@@ -148,7 +148,9 @@ index 0000000..586f06f
 +//   - plain legacy code (what udis86 handles): normal Hyprland hook, unchanged behaviour
 +//   - VEX instruction(s) without RIP-relative operands: normal hook, then the land trampoline is
 +//     rewritten with whole instructions and a jump back to the next real instruction boundary
-+//   - anything it can't prove safe (EVEX/XOP, RIP-relative next to VEX, ...): refuses -> the plugin
++//   - "call/jmp/jcc rel32" (e.g. "sub $8,%rsp; call ..." from GCC 16): Hyprland copies it as it is, so it
++//     would jump to garbage from the trampoline -> rewritten the same way, with the distance corrected
++//   - anything it can't prove safe (EVEX/XOP, short jumps, RIP-relative next to these, ...): refuses -> the plugin
 +//     fails to load with an error instead of crashing the compositor
 +#include <algorithm>
 +#include <climits>
@@ -165,6 +167,8 @@ index 0000000..586f06f
 +    size_t len    = 0; // 0 = unknown
 +    bool   vex    = false;
 +    bool   ripRel = false;
++    size_t rel32  = 0;     // where the distance of a call/jmp/jcc stands, 0 = isn't one
++    bool   jump8  = false; // short jump: no room for a longer distance
 +};
 +
 +// bytes after a ModRM byte (SIB + displacement)
@@ -222,6 +226,11 @@ index 0000000..586f06f
 +    const uint8_t op  = p[i++];
 +    bool          rip = false;
 +
++    if (op == 0xe8 || op == 0xe9)
++        return {i + 4, false, false, i}; // call/jmp rel32
++    if ((op >= 0x70 && op <= 0x7f) || op == 0xeb || (op >= 0xe0 && op <= 0xe3))
++        return {i + 1, false, false, 0, true}; // jcc/jmp/loop rel8
++
 +    if ((op >= 0x50 && op <= 0x5f) || op == 0x90)
 +        return {i}; // push/pop reg, nop
 +    switch (op) {
@@ -240,6 +249,8 @@ index 0000000..586f06f
 +        }
 +        case 0x0f: {
 +            const uint8_t op2 = p[i++];
++            if (op2 >= 0x80 && op2 <= 0x8f)
++                return {i + 4, false, false, i}; // jcc rel32
 +            switch (op2) {
 +                case 0x1f: case 0xb6: case 0xb7: case 0xbe: case 0xbf: case 0x10: case 0x11: case 0x28:
 +                case 0x29: case 0x57: case 0xef: case 0x6f: case 0x7f: case 0xd6: {
@@ -269,7 +280,7 @@ index 0000000..586f06f
 +
 +    // walk the prologue like Hyprland does (until more than 5 bytes are covered)
 +    size_t off = 0;
-+    bool   vex = false, rip = false, unknown = false;
++    bool   vex = false, rip = false, unknown = false, rel = false, jump8 = false;
 +    while (off <= JMP) {
 +        const auto in = decode(saved + off);
 +        if (!in.len) {
@@ -278,9 +289,13 @@ index 0000000..586f06f
 +        }
 +        vex |= in.vex;
 +        rip |= in.ripRel;
++        rel |= in.rel32 != 0;
++        jump8 |= in.jump8;
 +        off += in.len;
 +    }
 +
++    if (jump8 || (rel && (rip || unknown)))
++        throw std::runtime_error(what + ": unsupported prologue (jump)");
 +    if (unknown) {
 +        // udis86 decodes legacy code fine; it only breaks when a VEX/EVEX/XOP instruction starts in range
 +        if (vex)
@@ -295,7 +310,7 @@ index 0000000..586f06f
 +    auto h = HyprlandAPI::createFunctionHook(handle, source, destination);
 +    if (!h || !h->hook())
 +        throw std::runtime_error(what + ": hook failed");
-+    if (!vex)
++    if (!vex && !rel)
 +        return h; // exactly what Hyprland would have done
 +
 +    // How much Hyprland overwrote: jmp + NOP padding. Bytes past the last changed one are untouched
@@ -308,7 +323,7 @@ index 0000000..586f06f
 +    // land trampoline = whole original instructions up to a real boundary >= patched, then jmp back
 +    while (off < patched) {
 +        const auto in = decode(saved + off);
-+        if (!in.len || in.ripRel) {
++        if (!in.len || in.ripRel || in.jump8) {
 +            h->unhook();
 +            throw std::runtime_error(what + ": unsupported prologue (cannot cover the patched bytes)");
 +        }
@@ -320,14 +335,29 @@ index 0000000..586f06f
 +    }
 +
 +    auto*         tramp = static_cast<uint8_t*>(h->m_original);
-+    const int64_t rel   = (int64_t)(src + off) - (int64_t)(tramp + off + JMP);
-+    if (rel > INT32_MAX || rel < INT32_MIN) {
++    const int64_t moved = (int64_t)src - (int64_t)tramp; // what a distance grows by
++    const auto    fits  = [](int64_t d) { return d <= INT32_MAX && d >= INT32_MIN; };
++    bool          near  = fits(moved - (int64_t)JMP);
++    uint8_t       code[HOOK_TRAMPOLINE_MAX_SIZE];
++    std::memcpy(code, saved, off);
++    for (size_t k = 0; k < off;) {
++        const auto in = decode(saved + k);
++        if (in.rel32) {
++            int32_t d = 0;
++            std::memcpy(&d, saved + k + in.rel32, 4);
++            near &= fits(moved + d);
++            d = (int32_t)(moved + d);
++            std::memcpy(code + k + in.rel32, &d, 4);
++        }
++        k += in.len;
++    }
++    if (!near) {
 +        h->unhook();
 +        throw std::runtime_error(what + ": trampoline too far from the source");
 +    }
-+    std::memcpy(tramp, saved, off);
-+    tramp[off]         = 0xe9;
-+    const int32_t r32 = (int32_t)rel;
++    std::memcpy(tramp, code, off);
++    tramp[off]        = 0xe9;
++    const int32_t r32 = (int32_t)(moved - (int64_t)JMP);
 +    std::memcpy(tramp + off + 1, &r32, 4);
 +    __builtin___clear_cache((char*)tramp, (char*)tramp + off + JMP);
 +    return h;

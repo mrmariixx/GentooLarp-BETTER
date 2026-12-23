@@ -216,6 +216,8 @@ PanelWindow {
         id: painter
         running: true
         command: ["python3", bar.themeHelper, "start"]
+        stdout: SplitParser { onRead: wizardSoon.restart() }
+        onExited: wizardSoon.restart()
     }
     readonly property string painterWanted: ShellConfig.wallpaper
     onPainterWantedChanged: painterSoon.restart()
@@ -226,9 +228,13 @@ PanelWindow {
     }
     Timer { id: painterSoon; interval: 300; onTriggered: painter.running = true }
 
-    // First start after installing: the setup wizard (setup.py prepare leaves the note).
+    // First start after installing: the setup wizard (setup.py prepare leaves the note). It opens over
+    // a still of the screen, so the wallpaper has to be there first; but it doesn't wait forever.
+    property bool wizardDone: false
+    Timer { id: wizardSoon; interval: 400; onTriggered: if (!bar.wizardDone) { bar.wizardDone = true; wizard.running = true } }
+    Timer { interval: 8000; running: true; onTriggered: if (!bar.wizardDone) wizardSoon.start() }
     Process {
-        running: true
+        id: wizard
         command: ["sh", "-c", '[ -e "${XDG_STATE_HOME:-$HOME/.local/state}/gentoolarp-shell/first-run" ] && exec qs -n -d -p "$1"', "sh", Quickshell.shellPath("setup.qml")]
     }
 

@@ -12,8 +12,8 @@ QtObject {
 
     // The file is the guess until Hyprland has answered; versions without `status` are classic.
     property bool lua: luaConfig.loaded
-    readonly property var logoutCommand: ["sh", "-c", 'command -v hyprshutdown >/dev/null 2>&1 && exec hyprshutdown; exec hyprctl dispatch "$1"',
-                                          "sh", lua ? "hl.dsp.exit()" : "exit"]
+    // tries both dialects: right after a start `lua` may not have its answer yet
+    readonly property var logoutCommand: ["sh", "-c", 'command -v hyprshutdown >/dev/null 2>&1 && exec hyprshutdown; hyprctl dispatch "hl.dsp.exit()" | grep -q "^ok" || exec hyprctl dispatch exit']
 
     function screens(on) {
         Hyprland.dispatch(lua ? 'hl.dsp.dpms({ action = "' + (on ? "on" : "off") + '" })' : "dpms " + (on ? "on" : "off"))

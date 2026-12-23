@@ -11,7 +11,7 @@ on, a permission to go back a version. This does the harmless ones and asks agai
   - only Python modules may go back a version, for others that don't take the newest yet
 
 --lean leaves out what packages only recommend. --with switches an option on for good, --now is for
-options that only count this time, to get around packages that need each other.
+options that only count this time, to get around packages that need each other. Without --jobs it is as many as fit in memory.
 Archives that arrive in another format than they are named after are packed again, see REPACK.
 Anything else is printed and left to you. Everything cave says ends up in LOG.
 """
@@ -28,6 +28,7 @@ TEMPORARY = "/etc/paludis/options.conf.d/zz-gentoolarp-install.conf"
 HOOK = "/etc/paludis/hooks/fetch_post/gentoolarp-shell.bash"
 # Since December 2026 freedesktop.org's GitLab sends gzip for every .tar.bz2 it is asked for, and then
 # Wayland, PipeWire and many more don't unpack. Packs those again as what they are called.
+# Now and then it also adds the commit to the name of the folder inside, which xkeyboard-config can't take.
 REPACK = r"""
 for f in /var/cache/paludis/distfiles/*.tar.bz2; do
     [[ -f ${f} && $(od -An -tx1 -N2 "${f}" | tr -d ' ') == 1f8b ]] || continue
@@ -38,6 +39,23 @@ for f in /var/cache/paludis/distfiles/*.tar.bz2; do
     else
         rm -f "${f}.repack"
     fi
+done
+for f in /var/cache/paludis/distfiles/xkeyboard-config-*.tar.bz2; do
+    [[ -f ${f} ]] || continue
+    top=$(tar tjf "${f}" 2>/dev/null | head -n 1)
+    top=${top%%/*}
+    [[ ${top} =~ ^(.*[0-9])-[0-9a-f]{40}$ ]] || continue
+    name=${BASH_REMATCH[1]}
+    dir=$(mktemp -d) || continue
+    if tar xjf "${f}" -C "${dir}" --no-same-owner && mv "${dir}/${top}" "${dir}/${name}" &&
+        tar cjf "${f}.repack" -C "${dir}" --owner=0 --group=0 "${name}"; then
+        chown --reference="${f}" "${f}.repack"
+        chmod --reference="${f}" "${f}.repack"
+        mv "${f}.repack" "${f}"
+    else
+        rm -f "${f}.repack"
+    fi
+    rm -rf "${dir}"
 done
 true
 """
@@ -212,13 +230,20 @@ def execute(args):
              "" if names else "\n".join(tail))
 
 
+def fitting_jobs():
+    """As many as there is memory for, 2 GB each: with one per core, Firefox runs a laptop out of it."""
+    found = re.search(r"^MemTotal:\s+(\d+)", read("/proc/meminfo"), re.M)
+    cores = len(os.sched_getaffinity(0))
+    return max(1, min(cores, round(int(found[1]) / 2 ** 21))) if found else cores
+
+
 def main():
     options = [a for a in sys.argv[1:] if a.startswith("--")]
     packages = [a for a in sys.argv[1:] if not a.startswith("--")]
     if not packages:
         sys.exit(__doc__)
     now = "".join(o[6:] + "\n" for o in options if o.startswith("--now="))
-    jobs = next((o[7:] for o in options if o.startswith("--jobs=")), "")
+    jobs = next((o[7:] for o in options if o.startswith("--jobs=")), "") or str(fitting_jobs())
     extra = os.environ.get("GENTOOLARP_CAVE", "").split()      # for testing: more arguments for cave resolve
     for s in (signal.SIGTERM, signal.SIGHUP):
         signal.signal(s, lambda *_: sys.exit(1))       # so that the temporary file goes

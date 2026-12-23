@@ -30,6 +30,26 @@ mend_setuid() {
 	[ -z "$fixed" ] || say "Setuid bits were missing, put back:$fixed"
 }
 
+# elogind 252 refuses to build with the kernel headers of 7.4, which have two names for some errors
+mend_elogind() {
+	! has sys-apps/systemd || return 0
+	! grep -qs 'sys-auth/elogind' /etc/paludis/bashrc || return 0
+	cat >>/etc/paludis/bashrc <<-'EOF'
+
+		# elogind 252 stops on error names that kernel headers 7.4 define twice (added by gentoolarp-shell's installer)
+		if [[ ${CATEGORY}/${PN} == sys-auth/elogind ]]; then
+		    x86_64_pc_linux_gnu_CFLAGS+=" -Wno-error=override-init"
+		fi
+	EOF
+}
+
+# without this option elogind only lets root power off and restart
+permit_power() {
+	! has sys-apps/systemd || return 0
+	! grep -qsE '^sys-auth/elogind.* polkit' /etc/paludis/options.conf "${options%/*}"/*.conf || return 0
+	echo "sys-auth/elogind polkit" >>"$options"
+}
+
 own_repository() {
 	# a copy only root can change: what is in there runs as root
 	rm -rf "$paludis/gentoolarp"
@@ -82,6 +102,9 @@ install_packages() {
 	cave sync >>"$log" 2>&1 || say "Some lists couldn't be updated, going on with what is there"
 	own_repository
 	choose_options
+	permit_power
+	mend_elogind
+	has sys-apps/systemd || packages="$packages sys-auth/elogind"
 	for g in $gpus; do
 		case $g in
 		amd | intel) has firmware/linux-firmware || [ -d "/lib/firmware/${g}gpu" ] || packages="$packages firmware/linux-firmware" ;;
@@ -91,11 +114,13 @@ install_packages() {
 	say "Working out what to install. Exherbo builds everything from source: on a small laptop that takes most of a day"
 	if [ -n "${plan_only:-}" ]; then
 		# shellcheck disable=SC2086
-		python3 "$shell/install/cave.py" --lean --plan --now="x11-dri/mesa -vaapi" $packages
+		python3 "$shell/install/cave.py" --lean --plan --now="x11-dri/mesa -vaapi" --now="sys-auth/elogind -polkit" $packages
 		return
 	fi
 	# Mesa's video decoding needs libva, and that needs Mesa: the first one goes without
 	has x11-libs/libva || python3 "$shell/install/cave.py" --lean --jobs="$jobs" --now="x11-dri/mesa -vaapi" x11-libs/libva
+	# The same between elogind and polkit
+	has sys-apps/systemd || has sys-auth/polkit || python3 "$shell/install/cave.py" --lean --jobs="$jobs" --now="sys-auth/elogind -polkit" sys-auth/polkit
 	# Now with it. That one is only built again if its options changed, so not on the next run
 	# shellcheck disable=SC2086
 	python3 "$shell/install/cave.py" --lean --jobs="$jobs" x11-dri/mesa $packages

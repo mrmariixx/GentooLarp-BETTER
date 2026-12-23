@@ -21,8 +21,8 @@ files="qmldir shell.qml settings.qml setup.qml wallpaper.qml lock.qml polkit.qml
 	shaders/wallfade.frag shaders/wallfade.frag.qsb
 	shaders/lightball.frag shaders/lightball.frag.qsb
 	media/canvas.webm media/devil.png patches/infinite-canvas.patch patches/yin.patch shaders/juice.frag shaders/juice.frag.qsb shaders/wheel.frag shaders/wheel.frag.qsb shaders/bubble.frag shaders/bubble.frag.qsb
-	shaders/setupglow.frag shaders/setupglow.frag.qsb
-	shaders/glowdot.frag shaders/glowdot.frag.qsb tools/make-release"
+	shaders/setupglow.frag shaders/setupglow.frag.qsb shaders/reward.frag shaders/reward.frag.qsb
+	shaders/glowdot.frag shaders/glowdot.frag.qsb tools/make-release tools/try-setup tools/try-setup.py"
 for f in $(awk '{ print $NF }' qmldir) $files; do
 	mkdir -p "$out/$(dirname "$f")"
 	cp -p "$f" "$out/$f"

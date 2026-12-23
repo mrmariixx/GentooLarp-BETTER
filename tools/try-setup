@@ -1,0 +1,88 @@
+#!/bin/bash
+# The first start after installing, on a computer that has the shell already: a whole desktop of its
+# own, full screen, in a home folder that is thrown away. Settings land in there; packages, passwords,
+# builds and the power buttons are only played (try-setup.py).
+#   tools/try-setup          starts it; Super+Ctrl+Escape or logging out in there ends it
+#   tools/try-setup stop     ends it from elsewhere
+#   tools/try-setup --fail   setting up fails
+#   tools/try-setup --real-apps   finds the apps this computer has, not only foot
+set -u
+root=$(dirname "$(dirname "$(readlink -f "$0")")")
+run=${XDG_RUNTIME_DIR:?}/try         # short: Hyprland's socket has to fit in 107 characters
+home=${XDG_CACHE_HOME:-$HOME/.cache}/gentoolarp-try
+
+inside() {      # the programs that run in it, and no others
+	for p in /proc/[0-9]*; do
+		[ -O "$p" ] && tr '\0' '\n' 2>/dev/null <"$p/environ" | grep -qxF "XDG_RUNTIME_DIR=$run" && echo "${p#/proc/}"
+	done 2>/dev/null
+}
+free_keys() { hyprctl dispatch 'hl.dsp.submap("reset")' >/dev/null; }
+stop() {
+	free_keys
+	for signal in TERM KILL; do
+		pids=$(inside)
+		[ -n "$pids" ] && kill -$signal $pids 2>/dev/null
+		for _ in $(seq 15); do [ -n "$(inside)" ] || return 0; sleep 0.1; done
+	done
+}
+if [ "${1:-}" = stop ]; then stop; exit 0; fi
+
+fail='' apps=''
+for a; do
+	case $a in
+	--fail) fail=1 ;;
+	--real-apps) apps=1 ;;
+	*) sed -n '2,9s/^# \{0,1\}//p' "$0"; exit 1 ;;
+	esac
+done
+[ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ] || { echo "Needs a running Hyprland" >&2; exit 1; }
+exec 9>"$XDG_RUNTIME_DIR/try.lock"
+flock -n 9 || { echo "Already running; 'try-setup stop' ends it" >&2; exit 1; }
+stop
+
+rm -rf "$home" "$run"
+shell=$home/.config/quickshell
+mkdir -p "$shell" "$home/bin" "$home/sys"
+mkdir -m 700 "$run"
+trap 'stop; rm -rf "$home" "$run"' EXIT
+trap 'exit 1' HUP INT TERM
+(cd "$root" && find . -mindepth 1 -maxdepth 1 ! -name .git ! -name config.json ! -name __pycache__ -exec cp -a --reflink=auto -t "$shell" {} +)
+cp "$root/themes/green/colors.json" "$shell/colors.json"
+mv "$shell/setup.py" "$shell/setup_real.py"
+cp "$root/tools/try-setup.py" "$shell/setup.py"
+# the window as a screen, so that its size is known from the start like a real one's
+mkdir -p "$home/sys/class/drm/card0-WAYLAND-1"
+echo connected >"$home/sys/class/drm/card0-WAYLAND-1/status"
+hyprctl monitors -j | python3 -c 'import json, sys
+m = next(m for m in json.load(sys.stdin) if m["focused"])
+w, h = round(m["width"] / m["scale"]), round(m["height"] / m["scale"])
+print(f"{h}x{w}" if m["transform"] % 2 else f"{w}x{h}")' >"$home/sys/class/drm/card0-WAYLAND-1/modes"
+# the sound that plays already
+ln -s ../pipewire-0 ../pipewire-0-manager ../pulse "$run/"
+
+printf '#!/bin/sh\nexit 126\n' >"$home/bin/pkexec"
+printf '#!/bin/sh\ncase " $* " in *" poweroff "* | *" reboot "* | *" suspend "* | *" hibernate "*) exec hyprctl dispatch "hl.dsp.exit()" ;; esac\n' >"$home/bin/loginctl"
+cp "$home/bin/loginctl" "$home/bin/systemctl"
+chmod +x "$home/bin/"*
+path=$(printf %s "$PATH" | tr : '\n' | grep -vF "$HOME/" | paste -sd:)
+case $WAYLAND_DISPLAY in /*) screen=$WAYLAND_DISPLAY ;; *) screen=$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY ;; esac
+
+cat >"$home/start" <<E2
+unset \$(env | grep -oE '^(XDG_|HYPRLAND_|DBUS_|QT_|GTK_|QS_|DISPLAY=|INFINITE_|TERMINAL=)[A-Z_]*' | sort -u) DISPLAY TERMINAL
+export HOME='$home' XDG_RUNTIME_DIR='$run' WAYLAND_DISPLAY='$screen' PATH='$home/bin:$path'
+export SHELL_SYSFS='$home/sys' HYPRLAND_NO_CRASHREPORTER=1 PYTHONDONTWRITEBYTECODE=1
+export TRY_REAL_HOME='$HOME' TRY_FAIL='$fail' TRY_REAL_APPS='$apps'
+cd "\$HOME"
+python3 .config/quickshell/setup.py prepare
+exec sh .config/quickshell/scripts/session
+E2
+rules='{ workspace = "emptym", fullscreen = true }'
+[ -n "${TRY_HIDDEN:-}" ] && rules='{ workspace = "special:try silent" }'      # to work on the test itself
+hyprctl dispatch "hl.dsp.exec_cmd(\"bash $home/start\", $rules)" >/dev/null
+for _ in $(seq 50); do ls "$run"/wayland-? >/dev/null 2>&1 && break; sleep 0.1; done
+ls "$run"/wayland-? >/dev/null 2>&1 || { echo "It didn't start:" >&2; tail -n 15 "$home/.local/state/gentoolarp-shell/session.log" >&2; exit 1; }
+# every shortcut goes to the test, but for the one that ends it
+hyprctl eval "hl.define_submap(\"trysetup\", function() hl.bind(\"SUPER + CTRL + Escape\", hl.dsp.exec_cmd(\"$(readlink -f "$0") stop\")) end)" >/dev/null
+[ -n "${TRY_HIDDEN:-}" ] || hyprctl dispatch 'hl.dsp.submap("trysetup")' >/dev/null
+echo "Super+Ctrl+Escape ends it"
+while pgrep -u "$(id -u)" -x Hyprland | while read -r p; do tr '\0' '\n' <"/proc/$p/environ" 2>/dev/null; done | grep -qxF "XDG_RUNTIME_DIR=$run"; do sleep 0.5; done

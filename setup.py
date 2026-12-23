@@ -9,6 +9,7 @@ The wizard itself uses:
     setup.py apply      carry out the choices on stdin; prints one JSON object per step as it goes
     setup.py canvas     fetch the infinite canvas from its author and build it
     setup.py yin        the same for yin, a wallpaper player
+    setup.py sample t   how to start terminal t in the shell's look, before that is in its settings
     setup.py terms p    the terms of a proprietary one, as text
     setup.py install p… install packages offered in `info`; --accept=LICENCE for proprietary ones
     setup.py done       don't open the wizard by itself any more
@@ -412,7 +413,7 @@ def monitors():
         w, h, scale = m["width"], m["height"], m["scale"]
         # Hyprland only takes scales that leave whole pixels
         fits = [s / 120 for s in (120, 144, 150, 160, 180, 192, 200, 210, 216, 240, 270, 288, 300, 360)
-                if (w * 120) % s == 0 and (h * 120) % s == 0 and w * 120 / s >= 960]
+                if s == 120 or (w * 120) % s == 0 and (h * 120) % s == 0 and w * 120 / s >= 960]
         if not any(abs(s - scale) < 0.005 for s in fits):
             fits.append(scale)
         rates = {}
@@ -660,7 +661,14 @@ def offers():
     return {kind: [[p, c, names.get(c, c), about, CLOSED.get(p)] for p, c, about in found] for kind, found in packages().get("apps", {}).items()}
 
 
+def canvas_stamp():
+    return CANVAS_COMMIT + " " + hashlib.sha256(read(CANVAS_PATCH).encode()).hexdigest()[:16]
+
+
 def canvas_ready():
+    # one that was built here from an older patch is built again; somebody's own is theirs
+    if os.path.isdir(CANVAS_SOURCE) and read(CANVAS_SOURCE, ".built") != canvas_stamp():
+        return False
     return os.path.exists(os.path.join(CANVAS, "canvas.lua")) and bool(glob.glob(os.path.join(CANVAS, "lib/*.so")))
 
 
@@ -831,7 +839,7 @@ def fetch_canvas():
         if problem or left:
             return problem or "Still needs " + ", ".join(left)
     say("canvas", "busy", "Downloading")
-    if not os.path.exists(os.path.join(CANVAS_SOURCE, "install.sh")) or read(CANVAS_SOURCE, ".gentoolarp-shell") != CANVAS_COMMIT:
+    if not os.path.exists(os.path.join(CANVAS_SOURCE, "install.sh")) or read(CANVAS_SOURCE, ".gentoolarp-shell") != canvas_stamp():
         part = CANVAS_SOURCE + ".part"
         shutil.rmtree(part, ignore_errors=True)
         os.makedirs(os.path.dirname(part), exist_ok=True)
@@ -842,7 +850,7 @@ def fetch_canvas():
             if code:
                 shutil.rmtree(part, ignore_errors=True)
                 return (err.strip().splitlines() or ["Download failed"])[-1][:140]
-        write(os.path.join(part, ".gentoolarp-shell"), CANVAS_COMMIT)
+        write(os.path.join(part, ".gentoolarp-shell"), canvas_stamp())
         shutil.rmtree(CANVAS_SOURCE, ignore_errors=True)
         os.rename(part, CANVAS_SOURCE)
     say("canvas", "busy", "Building")
@@ -870,6 +878,8 @@ def build_canvas():
             shown = now
             say("canvas", "busy", f"Building, {now} of {total}")
     code, out, err = result["out"]
+    if not code:
+        write(os.path.join(CANVAS_SOURCE, ".built"), canvas_stamp())
     if code or not canvas_ready():
         lines = [re.sub(r"\x1b\[[\d;]*m", "", l) for l in (err + out).splitlines() if l.strip()]
         why = next((l for l in lines if "missing:" in l or "failed" in l), lines[-1] if lines else "")
@@ -1100,6 +1110,8 @@ def prepare():
         put_back(kept)
         reload_hyprland()
         raise Trouble("Hyprland found errors in the new config, so it was put back")
+    # before the first window of it: foot doesn't change its padding or font while it is open
+    style_terminals([name for name, _ in installed_apps()["terminal"][:1]])
     write(PENDING, "")
     print("The wizard opens when the bar starts next")
 
@@ -1120,6 +1132,9 @@ def main():
         return
     if sys.argv[1:2] == ["terms"] and len(sys.argv) == 3 and sys.argv[2] in CLOSED:
         print(terms(sys.argv[2]))
+        return
+    if sys.argv[1:2] == ["sample"] and len(sys.argv) == 3:
+        print(json.dumps(terminals.sample(sys.argv[2])))
         return
     if name == "canvas":
         problem = fetch_canvas()

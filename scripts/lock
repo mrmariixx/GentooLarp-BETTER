@@ -7,6 +7,19 @@ shell=$(dirname "$(dirname "$(readlink -f "$0")")")
 exec 9> "${XDG_RUNTIME_DIR:-/tmp}/quickshell-lock.flock"
 flock -n 9 || exit 0
 
+# The desktop shows through, blurred. A weak blur leaves text readable, so it
+# is made stronger for as long as the screen is locked.
+number() { hyprctl getoption "decoration:blur:$1" 2>/dev/null | sed -n '1s/[^0-9]*\([0-9][0-9]*\).*/\1/p'; }
+blur() {
+    hyprctl eval "hl.config({ decoration = { blur = { size = $1, passes = $2 } } })" 2>/dev/null | grep -q '^ok' ||
+        hyprctl --batch "keyword decoration:blur:size $1; keyword decoration:blur:passes $2" > /dev/null 2>&1
+}
+size=$(number size) passes=$(number passes)
+if [ -n "$size" ] && [ -n "$passes" ] && (( size << passes < 64 )); then
+    blur 8 3
+    trap 'blur "$size" "$passes"' EXIT
+fi
+
 quick_failures=0
 while :; do
     started=$SECONDS

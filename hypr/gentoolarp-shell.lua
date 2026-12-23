@@ -47,8 +47,12 @@ hl.layer_rule({ match = { namespace = "^quickshell-polkit$" }, blur = true, igno
 hl.layer_rule({ match = { namespace = "shotfreeze" }, no_anim = true })
 hl.layer_rule({ match = { namespace = "wallfade" }, no_anim = true })
 hl.layer_rule({ match = { namespace = "^gentoolarp-setup$" }, no_anim = true })
+-- terminals are clear glass: only the wallpaper shows through, not the windows behind
+hl.window_rule({ match = { class = "^(foot|kitty|Alacritty|com.mitchellh.ghostty|gentoolarp-setup-demo)$" }, xray = true })
 -- lets scripts/lock replace a lock screen that died
 hl.config({ misc = { allow_session_lock_restore = true } })
+-- the lock screen is glass over the desktop (scripts/lock sees to it that nothing can be read through it)
+hl.config({ misc = { session_lock_xray = true, session_lock_blur = true } })
 -- screens turned off after a while (Settings > Shell) always come back on, bar or no bar
 hl.config({ misc = { key_press_enables_dpms = true, mouse_move_enables_dpms = true } })
 
@@ -73,6 +77,30 @@ end
 if setup.motion then dofile(shell .. "/hypr/motion.lua")(setup.motion) end
 
 for _, m in ipairs(section("monitors")) do hl.monitor(m) end
+-- Before the wizard has been through: Hyprland's example config draws a small sharp screen at 150 or
+-- 200%. Up to 1440p (1600 on a 16:10 one) it starts at 100% instead, from the first picture on.
+if not configured then
+	local f = io.open(config .. "/hyprland.lua", "r")
+	local text = f and f:read("*a"):gsub("%-%-[^\n]*", "") or ""
+	if f then f:close() end
+	local _, rules = text:gsub("hl%.monitor%s*%(", "")
+	if rules == 1 and text:match('hl%.monitor%s*%(%s*{[^}]*output%s*=%s*""[^}]*scale%s*=%s*"auto"') then
+		local drm = (os.getenv("SHELL_SYSFS") or "/sys") .. "/class/drm"
+		local list = io.popen("cd " .. q(drm) .. " 2>/dev/null && grep -lx connected card*-*/status 2>/dev/null")
+		for line in list and list:lines() or {} do
+			local connector = line:match("^(.*)/status$")
+			local modes = connector and io.open(drm .. "/" .. connector .. "/modes", "r")
+			if modes then
+				local w, h = (modes:read("*l") or ""):match("^(%d+)x(%d+)")
+				modes:close()
+				if w and math.min(tonumber(w), tonumber(h)) <= 1600 then
+					hl.monitor({ output = connector:gsub("^card%d+%-", "", 1), mode = "preferred", position = "auto", scale = 1 })
+				end
+			end
+		end
+		if list then list:close() end
+	end
+end
 if setup.swipe then hl.gesture({ fingers = 3, direction = "horizontal", action = "workspace" }) end
 
 ---- shortcuts ----

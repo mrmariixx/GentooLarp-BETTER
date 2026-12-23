@@ -91,7 +91,7 @@ index 0000000..6d7ce04
 +void makeCudaCurrent();
 +#endif
 diff --git a/daemon/Daemon.cpp b/daemon/Daemon.cpp
-index 444f899..254d44b 100644
+index 444f899..289f1b2 100644
 --- a/daemon/Daemon.cpp
 +++ b/daemon/Daemon.cpp
 @@ -5,7 +5,9 @@
@@ -125,14 +125,15 @@ index 444f899..254d44b 100644
      m_monitors.push_back(std::move(monitor));
    }
    if (std::strcmp(interface, wp_fractional_scale_manager_v1_interface.name) ==
-@@ -109,10 +116,25 @@ void Daemon::run() {
+@@ -109,13 +116,36 @@ void Daemon::run() {
    fds[1].fd = ipc.m_serverFd;
    fds[1].events = POLLIN;
    while (true) {
 -    {
 -      wl_display_flush(m_waylandDisplay);
 +    // drawing can have read events for us along with its own
-+    wl_display_dispatch_pending(m_waylandDisplay);
++    if (wl_display_dispatch_pending(m_waylandDisplay) < 0)
++      return; // the compositor is gone
 +    auto now = std::chrono::steady_clock::now();
 +    int timeout = -1;
 +    for (auto &monitor : m_monitors) {
@@ -148,11 +149,23 @@ index 444f899..254d44b 100644
 +      timeout = timeout < 0 ? left : std::min(timeout, left);
      }
 -    int _ = poll(fds, 2, -1);
-+    wl_display_flush(m_waylandDisplay);
-+    if (poll(fds, 2, timeout) < 0)
+-    if ((fds[0].revents & POLLIN) != 0) {
+-      wl_display_dispatch(m_waylandDisplay);
++    // wl_display_dispatch() would wait for an event of ours, while the one that
++    // came can be for Mesa's queue: then nothing moves and nobody is answered
++    if (wl_display_prepare_read(m_waylandDisplay) != 0)
 +      continue;
-     if ((fds[0].revents & POLLIN) != 0) {
-       wl_display_dispatch(m_waylandDisplay);
++    wl_display_flush(m_waylandDisplay);
++    if (poll(fds, 2, timeout) < 0) {
++      wl_display_cancel_read(m_waylandDisplay);
++      continue;
+     }
++    if ((fds[0].revents & (POLLIN | POLLERR | POLLHUP)) == 0)
++      wl_display_cancel_read(m_waylandDisplay);
++    else if (wl_display_read_events(m_waylandDisplay) < 0)
++      return;
+     if ((fds[1].revents & POLLIN) != 0) {
+       ipc.serverAccept(*this);
      }
 diff --git a/daemon/IPC_Server.cpp b/daemon/IPC_Server.cpp
 index 3770e52..30d246b 100644
@@ -209,10 +222,15 @@ index 3770e52..30d246b 100644
        if (error == BadVideo) {
          write(client, bad_video_message, std::strlen(bad_video_message));
 diff --git a/daemon/Monitor.cpp b/daemon/Monitor.cpp
-index 9de9df1..e32fe43 100644
+index 9de9df1..2b9334b 100644
 --- a/daemon/Monitor.cpp
 +++ b/daemon/Monitor.cpp
-@@ -10,6 +10,7 @@
+@@ -1,3 +1,4 @@
++#include <cstring>
+ // MONITOR AND RENDERING
+ #include "daemon/Monitor.hpp"
+ #include "daemon/Wallpaper.hpp"
+@@ -10,6 +11,7 @@
  #include <algorithm>
  #include <cassert>
  #include <chrono>
@@ -220,7 +238,7 @@ index 9de9df1..e32fe43 100644
  #include <cstdint>
  #include <drm/drm_fourcc.h>
  #include <filesystem>
-@@ -30,10 +31,6 @@
+@@ -30,10 +32,6 @@
  #include <wayland-egl-core.h>
  #include <wayland-egl.h>
  
@@ -231,7 +249,7 @@ index 9de9df1..e32fe43 100644
  static void output_done(void *data, struct wl_output *wl_output) {
    auto monitor = static_cast<Monitor *>(data);
    if (monitor->getLayerSurface() == nullptr)
-@@ -215,7 +212,8 @@ void Monitor::resizeEGL() {
+@@ -215,7 +213,8 @@ void Monitor::resizeEGL() {
                           static_cast<int>(m_bufferHeight), 0, 0);
    }
  
@@ -241,7 +259,7 @@ index 9de9df1..e32fe43 100644
      m_eglSurface = eglCreateWindowSurface(
          m_daemon.m_eglDisplay, m_daemon.m_eglConfig,
          reinterpret_cast<EGLNativeWindowType>(m_eglWindow), nullptr);
-@@ -228,6 +226,9 @@ void Monitor::resizeEGL() {
+@@ -228,6 +227,9 @@ void Monitor::resizeEGL() {
                       m_daemon.m_eglContext) != EGL_TRUE) {
      throw std::runtime_error("eglMakeCurrent failed during resize");
    }
@@ -251,7 +269,7 @@ index 9de9df1..e32fe43 100644
    glViewport(0, 0, static_cast<GLsizei>(m_bufferWidth),
               static_cast<GLsizei>(m_bufferHeight));
  
-@@ -237,6 +238,25 @@ void Monitor::resizeEGL() {
+@@ -237,6 +239,25 @@ void Monitor::resizeEGL() {
    }
  }
  
@@ -277,7 +295,7 @@ index 9de9df1..e32fe43 100644
  void Monitor::render() {
    if (eglMakeCurrent(m_daemon.m_eglDisplay, m_eglSurface, m_eglSurface,
                       m_daemon.m_eglContext) != EGL_TRUE) {
-@@ -329,6 +349,7 @@ void Monitor::resumeTransition() {
+@@ -329,6 +350,7 @@ void Monitor::resumeTransition() {
    glUniform1f(glGetUniformLocation(transition, "progress"), progress);
    glViewport(0, 0, static_cast<GLsizei>(m_bufferWidth),
               static_cast<GLsizei>(m_bufferHeight));
@@ -285,7 +303,7 @@ index 9de9df1..e32fe43 100644
    m_daemon.glBindVertexArray(m_VAO);
    glClear(GL_COLOR_BUFFER_BIT);
    glDrawElements(GL_TRIANGLES, 6, GL_UNSIGNED_INT, 0);
-@@ -347,33 +368,32 @@ void Monitor::resumeTransition() {
+@@ -347,33 +369,32 @@ void Monitor::resumeTransition() {
    }
  }
  
@@ -343,7 +361,7 @@ index 9de9df1..e32fe43 100644
  }
  
  void Monitor::renderSoftwareNV12() {
-@@ -411,6 +431,7 @@ void Monitor::renderSoftwareNV12() {
+@@ -411,6 +432,7 @@ void Monitor::renderSoftwareNV12() {
  
    if (!m_renderIntoTempTexture) {
      glClear(GL_COLOR_BUFFER_BIT);
@@ -351,7 +369,7 @@ index 9de9df1..e32fe43 100644
      glDrawElements(GL_TRIANGLES, 6, GL_UNSIGNED_INT, 0);
      if (eglSwapBuffers(m_daemon.m_eglDisplay, m_eglSurface) != EGL_TRUE) {
        std::cout << eglGetError() << std::endl;
-@@ -443,6 +464,7 @@ void Monitor::renderCUDACopy() {
+@@ -443,6 +465,7 @@ void Monitor::renderCUDACopy() {
  
    if (!m_renderIntoTempTexture) {
      glClear(GL_COLOR_BUFFER_BIT);
@@ -359,7 +377,7 @@ index 9de9df1..e32fe43 100644
      glDrawElements(GL_TRIANGLES, 6, GL_UNSIGNED_INT, 0);
  
      if (eglSwapBuffers(m_daemon.m_eglDisplay, m_eglSurface) != EGL_TRUE) {
-@@ -451,72 +473,97 @@ void Monitor::renderCUDACopy() {
+@@ -451,72 +474,97 @@ void Monitor::renderCUDACopy() {
      }
    }
  }
@@ -510,7 +528,7 @@ index 9de9df1..e32fe43 100644
    VASurfaceID va_surface = (uintptr_t)m_wallpaper->m_frame->data[3];
    VADRMPRIMESurfaceDescriptor prime;
    if (vaExportSurfaceHandle(m_daemon.m_vaDisplay, va_surface,
-@@ -526,7 +573,8 @@ void Monitor::renderVAAPI() {
+@@ -526,7 +574,8 @@ void Monitor::renderVAAPI() {
                              &prime) != VA_STATUS_SUCCESS) {
      std::cout << "vaExportSurfaceHandle failed";
    }
@@ -520,9 +538,14 @@ index 9de9df1..e32fe43 100644
      std::cout << "export format check failed";
      ; // we only support NV12 here
    }
-@@ -543,7 +591,8 @@ void Monitor::renderVAAPI() {
+@@ -542,13 +591,23 @@ void Monitor::renderVAAPI() {
+   m_lastTextCoordScaleX = texcoord_x1;
    m_lastTextCoordScaleY = texcoord_y1;
  
++  static const bool takesModifiers = [this] {
++    const char *all = eglQueryString(m_daemon.m_eglDisplay, EGL_EXTENSIONS);
++    return all && std::strstr(all, "EGL_EXT_image_dma_buf_import_modifiers");
++  }();
    for (int i = 0; i < 2; ++i) {
 -    static const uint32_t formats[2] = {DRM_FORMAT_R8, DRM_FORMAT_GR88};
 +    const uint32_t formats[2] = {deep ? DRM_FORMAT_R16 : DRM_FORMAT_R8,
@@ -530,7 +553,28 @@ index 9de9df1..e32fe43 100644
  #define LAYER i
  #define PLANE 0
      if (prime.layers[i].drm_format != formats[i]) {
-@@ -588,6 +637,7 @@ void Monitor::renderVAAPI() {
+       throw std::runtime_error("expected DRM format check");
+     }
++    // how the driver laid it out: without this AMD's reads the chroma as garbage
++    const uint64_t modifier =
++        prime.objects[prime.layers[LAYER].object_index[PLANE]]
++            .drm_format_modifier;
++    const bool known = modifier != DRM_FORMAT_MOD_INVALID && takesModifiers;
+     EGLint img_attr[] = {
+         EGL_LINUX_DRM_FOURCC_EXT,
+         static_cast<EGLint>(formats[i]),
+@@ -562,6 +621,10 @@ void Monitor::renderVAAPI() {
+         static_cast<EGLint>(prime.layers[LAYER].offset[PLANE]),
+         EGL_DMA_BUF_PLANE0_PITCH_EXT,
+         static_cast<EGLint>(prime.layers[LAYER].pitch[PLANE]),
++        known ? EGL_DMA_BUF_PLANE0_MODIFIER_LO_EXT : EGL_NONE,
++        static_cast<EGLint>(modifier & 0xffffffff),
++        EGL_DMA_BUF_PLANE0_MODIFIER_HI_EXT,
++        static_cast<EGLint>(modifier >> 32),
+         EGL_NONE};
+     m_eglImages[i] =
+         m_daemon.eglCreateImageKHR(m_daemon.m_eglDisplay, EGL_NO_CONTEXT,
+@@ -588,6 +651,7 @@ void Monitor::renderVAAPI() {
    if (!m_renderIntoTempTexture) {
      // draw
      glClear(GL_COLOR_BUFFER_BIT);
@@ -538,7 +582,7 @@ index 9de9df1..e32fe43 100644
      m_daemon.glBindVertexArray(m_VAO);
      glDrawElements(GL_TRIANGLES, 6, GL_UNSIGNED_INT, 0);
  
-@@ -629,6 +679,7 @@ Monitor::setWallpaper(std::string img_path,
+@@ -629,6 +693,7 @@ Monitor::setWallpaper(std::string img_path,
    if (error == Success) {
      m_nextVideoFrame = std::chrono::steady_clock::now();
      m_wallpaperID++;
@@ -546,7 +590,7 @@ index 9de9df1..e32fe43 100644
      // write to history file
      auto file_path = historyFile();
      std::ofstream cachefile(file_path);
-@@ -643,6 +694,8 @@ Monitor::setWallpaper(std::string img_path,
+@@ -643,6 +708,8 @@ Monitor::setWallpaper(std::string img_path,
  }
  
  void Monitor::nextFrame() {
@@ -555,7 +599,7 @@ index 9de9df1..e32fe43 100644
    auto *cb = wl_surface_frame(m_waylandSurface);
    auto cbData = new FrameCallbackData{this, m_wallpaperID};
    wl_callback_add_listener(cb, &frame_listener, cbData);
-@@ -668,9 +721,29 @@ void Monitor::onFrame(u32 scheduledID) {
+@@ -668,9 +735,29 @@ void Monitor::onFrame(u32 scheduledID) {
    if ((m_wallpaper->m_isSingleFrame && m_transitionState == nullptr) ||
        m_wallpaperPlaying == false)
      return;
@@ -585,7 +629,7 @@ index 9de9df1..e32fe43 100644
  void Monitor::onScaleChanged() {
  
    if (m_waylandSurface == nullptr || m_layerSurface == nullptr)
-@@ -823,6 +896,8 @@ void Monitor::compileTransitionShaders(u32 vertexShader) {
+@@ -823,6 +910,8 @@ void Monitor::compileTransitionShaders(u32 vertexShader) {
  }
  
  void Monitor::setPlayPause(bool play) {

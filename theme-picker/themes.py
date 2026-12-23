@@ -236,6 +236,7 @@ def start():
         return {'ok':True,'player':who}
     if who:
         paint(wallpaper(folder),json.loads((folder/'colors.json').read_text()),fade=False)
+        print('shown',flush=True)       # the bar opens the setup wizard then, which takes a still of it
         time.sleep(3)                   # one that hyprland.lua starts may only be up by now
         with wall.alone():
             wall.clear(player())

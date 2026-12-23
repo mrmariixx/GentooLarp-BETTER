@@ -14,18 +14,17 @@ import re
 import signal
 
 import palette
-from player import SHELL, here, quiet, read
+from player import RUNTIME, SHELL, here, quiet, read
 
 CONFIG = Path(os.environ.get('XDG_CONFIG_HOME') or Path.home()/'.config')
-FONT, SIZE, GLASS = 'JetBrainsMono Nerd Font', 11, 0.72
+FONT, SIZE, GLASS = 'JetBrainsMono Nerd Font', 11, 0.3
 NOTE = "The shell's look; it follows the theme. Anything you add to this file wins."
 
 def look(colors):
     """The theme as a terminal needs it: [background, text, cursor, the 16 colours]."""
-    _,chroma,hue = palette.parse(colors.get('bgDark','#202020'))
     sixteen = colors.get('terminalPalette') or palette.colours(colors['barAccent'])['terminalPalette']
     light,strong,turn = palette.parse(colors.get('barAccent','#69a9fe'))
-    return palette.hex_of(0.17,min(chroma,0.03),hue),colors.get('fg','#e6e6e6'),palette.hex_of(max(light,0.72),strong,turn),sixteen
+    return colors.get('terminalBackground','#000000'),colors.get('fg','#e6e6e6'),palette.hex_of(max(light,0.72),strong,turn),sixteen
 
 @functools.cache
 def font():
@@ -36,11 +35,10 @@ def font():
 def foot(back, text, cursor, sixteen, section='colors-dark', cursor_here=True, blur=True):
     bare = lambda c: c.lstrip('#').lower()
     pair = f'{bare(back)} {bare(cursor)}'
-    lines = [f'font={font()}:size={SIZE}'] if font() else []
-    lines += ['pad=14x12','','[cursor]','style=beam','blink=yes'] + ([] if cursor_here else [f'color={pair}'])
+    lines = [f'font={font()}:size={SIZE}:weight=demibold'] if font() else []
+    lines += ['pad=10x10','','[cursor]','style=beam','blink=yes'] + ([] if cursor_here else [f'color={pair}'])
     lines += ['',f'[{section}]',f'alpha={GLASS}',*(['blur=yes'] if blur else []),f'background={bare(back)}',f'foreground={bare(text)}']
     lines += [f'cursor={pair}'] if cursor_here else []
-    lines += [f'selection-background={bare(cursor)}',f'selection-foreground={bare(back)}']
     lines += [f'{"regular" if n < 8 else "bright"}{n % 8}={bare(c)}' for n,c in enumerate(sixteen)]
     return '\n'.join(lines) + '\n'
 
@@ -101,20 +99,34 @@ def write(path, text):
     part.write_text(text)
     part.replace(path)
 
-def dress(name, colors):
-    _,ours,_,how = files(name)
+def dress(name, colors, ours=None):
+    ours,how = ours or files(name)[1],files(name)[3]
     head = f"# Written by the shell for every theme: change {files(name)[0].name} instead.\n"
     wearing = look(colors)
     if name != 'foot':
         return write(ours,head + how(*wearing))
     # older versions of foot call some of it differently
     for blur,section,cursor in itertools.product((True,False),('colors-dark','colors'),(True,False)):
-        part = ours.with_name('.gentoolarp-shell.check')
+        part = ours.with_name('.' + ours.name + '.check')
         write(part,head + how(*wearing,section,cursor,blur))
         good = quiet('foot','--check-config','--config',str(part)) is not None
         part.replace(ours) if good else part.unlink()
         if good:
             return
+
+def bare(name):
+    """Whether it has no settings of its own."""
+    main = files(name)[0]
+    return not (says(main) or main.is_symlink() or any(says(p) for p in rivals(name)))
+
+def sample(name):
+    """What to start it with to see it in our look before anything is applied. Its config stays as it is."""
+    option = {'foot': '--config','kitty': '--config','alacritty': '--config-file'}.get(name)
+    if not option or not bare(name):
+        return []
+    look_file = RUNTIME/('gentoolarp-setup-' + files(name)[1].name.replace('gentoolarp-shell',name))
+    dress(name,json.loads(read(SHELL/'colors.json')),look_file)
+    return [option,str(look_file)] if look_file.exists() else []
 
 def style(name, colors=None):
     """Give it our look, unless it already has one."""
@@ -122,14 +134,17 @@ def style(name, colors=None):
         return False
     main,ours,line,_ = files(name)
     if not includes(name):
-        if says(main) or main.is_symlink() or any(says(p) for p in rivals(name)):
+        if not bare(name):
             return False
         old = read(main)
-    dress(name,colors or json.loads(read(SHELL/'colors.json')))
+    colors = colors or json.loads(read(SHELL/'colors.json'))
+    dress(name,colors)
     if not ours.exists():
         return False
     if not includes(name):
         write(main,(old + '\n\n' if old else '') + f'# {NOTE}\n{line}\n')
+        if name != 'foot':          # an open one takes the colours but not the rest, which looks broken
+            recolour(name,colors)
     return True
 
 # ---- when the theme changes ---------------------------------------------------------------------------
@@ -142,7 +157,7 @@ def catches(pid, number):
 def repaint(pid, look):
     """foot doesn't read its settings again, but takes colours from whatever runs in it."""
     back,text,cursor,sixteen = look
-    codes = f'\033]11;[{round(GLASS * 100)}]{back}\033\\\033]10;{text}\033\\\033]12;{cursor}\033\\\033]17;{cursor}\033\\\033]19;{back}\033\\'
+    codes = f'\033]11;[{round(GLASS * 100)}]{back}\033\\\033]10;{text}\033\\\033]12;{cursor}\033\\'
     codes += ''.join(f'\033]4;{n};{c}\033\\' for n,c in enumerate(sixteen))
     for child in read(f'/proc/{pid}/task/{pid}/children').split():
         try:
@@ -156,14 +171,18 @@ def repaint(pid, look):
         except OSError:
             pass
 
+def recolour(name, colors):
+    """The windows of it that are open."""
+    for pid in here([name]):
+        number = {'kitty': signal.SIGUSR1,'ghostty': signal.SIGUSR2}.get(name)
+        if name == 'foot':
+            repaint(pid,look(colors))
+        elif number and catches(pid,number):
+            os.kill(pid,number)
+
 def refresh(colors):
     for name in KNOWN:
         if not includes(name):
             continue
         dress(name,colors)
-        for pid in here([name]):
-            number = {'kitty': signal.SIGUSR1,'ghostty': signal.SIGUSR2}.get(name)
-            if name == 'foot':
-                repaint(pid,look(colors))
-            elif number and catches(pid,number):
-                os.kill(pid,number)
+        recolour(name,colors)

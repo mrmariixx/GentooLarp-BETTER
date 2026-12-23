@@ -9,6 +9,7 @@ import Quickshell.Hyprland
 import Quickshell.Widgets
 import QtQuick
 import QtQuick.Effects
+import QtQuick.Shapes
 import QtMultimedia
 import "SettingsFile.js" as Format
 
@@ -107,7 +108,7 @@ ShellRoot {
         const layouts = String(fresh && i.systemLayout[0] ? i.systemLayout[0] : o["input.kb_layout"] || "us").split(",")
         const variants = String(fresh && i.systemLayout[0] ? i.systemLayout[1] : o["input.kb_variant"] || "").split(",")
         const screens = {}
-        for (const m of i.monitors) screens[m.name] = { scale: m.scale, rate: m.rate, hdr: hdrNow(m, o) }
+        for (const m of i.monitors) screens[m.name] = { scale: firstScale(m, i), rate: m.rate, hdr: hdrNow(m, o) }
         const has = (list, saved) => saved || (list[0]?.[0] ?? "")
         return {
             machine: s.machine ?? (i.machine.laptop ? "laptop" : "desktop"),
@@ -189,7 +190,7 @@ ShellRoot {
         const lap = kind === "laptop"
         const wish = { lockAfter: lap ? 10 : 0, screenOffAfter: lap ? 15 : 0 }
         if (lap) wish.battery = true
-        if (fresh) Object.assign(wish, { blurPasses: lap ? 2 : 4, padNatural: lap, swipe: false, vrr: lap ? 0 : info.monitors.some(m => m.vrr) ? 2 : 0 })
+        if (fresh) Object.assign(wish, { blurPasses: 4, padNatural: lap, swipe: false, vrr: lap ? 0 : info.monitors.some(m => m.vrr) ? 2 : 0 })
         if (lap && !info.swipe) wish.swipe = true
         for (const k of Object.keys(wish)) if (touched[k]) delete wish[k]
         set(wish)
@@ -298,6 +299,20 @@ ShellRoot {
 
     // ---- screens --------------------------------------------------------------------------------
     function logical(m, scale) { return Math.round((m.transform % 2 ? m.height : m.width) / scale) }
+    // Hyprland's example config draws a small sharp screen larger. Up to 1440p (1600 on a 16:10 one)
+    // that is too large, so there it starts at 100%; what was chosen here before stays
+    function firstScale(m, i) {
+        return i.stock && !i.setup.monitors?.length && Math.min(m.width, m.height) <= 1600 && m.scales.includes(1) ? 1 : m.scale
+    }
+    // Hyprland only takes sizes that leave whole pixels: the closest of those to a typed percentage
+    function nearScale(m, percent) {
+        const wanted = percent * 1.2
+        let best = 120
+        for (let s = 60; s <= 480; s++)
+            if (m.width * 120 % s === 0 && m.height * 120 % s === 0 && (s <= 120 || m.width * 120 / s >= 960)
+                && Math.abs(s - wanted) < Math.abs(best - wanted)) best = s
+        return best / 120
+    }
     // side by side without gaps: then they can be laid out again after a new scale
     readonly property bool inRow: {
         if (!ready) return false
@@ -310,7 +325,9 @@ ShellRoot {
     }
     function monitorPlan() {
         const list = info.monitors.slice().sort((a, b) => a.x - b.x)
-        const changed = list.some(m => c.screens[m.name].scale !== m.scale || c.screens[m.name].rate !== m.rate
+        // what the first start chose has to be kept too: it only holds until there are settings
+        const first = info.stock && !info.setup.monitors?.length && list.some(m => c.screens[m.name].scale === 1 && Math.min(m.width, m.height) <= 1600)
+        const changed = first || list.some(m => c.screens[m.name].scale !== m.scale || c.screens[m.name].rate !== m.rate
             || m.hdr && (c.screens[m.name].hdr === "always" !== m.cm.startsWith("hdr") || c.screens[m.name].hdr === "apps" && !m.tenbit))
         if (!changed) return info.setup.monitors ?? null
         const scaled = list.some(m => c.screens[m.name].scale !== m.scale)
@@ -383,7 +400,19 @@ ShellRoot {
     function dress() {
         if (lua) run(["hyprctl", "eval", 'hl.layer_rule({ name = "gentoolarp-setup-side", match = { namespace = "^gentoolarp-setup-side$" }, blur = true, ignore_alpha = 0.3, no_anim = true }) hl.layer_rule({ name = "gentoolarp-setup", match = { namespace = "^gentoolarp-setup$" }, no_anim = true })'])
     }
-    onReadyChanged: if (ready) dress()
+    property bool settled: false        // the screen has its size, so a still can be taken of it
+    Timer { id: settling; interval: 2500; onTriggered: app.settled = true }
+    Connections { target: app.screen; enabled: settling.running; function onWidthChanged() { settling.interval = 700; settling.restart() } }
+    // the wizard itself is as large as the rest too, so the first size counts from the start
+    function sizeNow() {
+        const m = info.monitors[0]
+        // hypr/gentoolarp-shell.lua has done it already where it could tell
+        if (lua && info.monitors.length === 1 && c.screens[m.name].scale === 1 && m.scale !== 1 && firstScale(m, info) === 1) {
+            settling.start()
+            run(["hyprctl", "eval", "hl.monitor({ output = " + Format.luaVal(m.name) + ', mode = "preferred", position = "auto", scale = 1 })'])
+        } else settled = true
+    }
+    onReadyChanged: if (ready) { Qt.callLater(sizeNow); dress() }
     // Game mode and the like switch blur off behind our back; the glass needs it until it is switched off here
     Process {
         id: blurCheck
@@ -463,12 +492,21 @@ ShellRoot {
         const t = safe.includes(c.terminal) ? c.terminal : safe[0]
         const as = { foot: ["--app-id=gentoolarp-setup-demo"], kitty: ["--class", "gentoolarp-setup-demo"], alacritty: ["--class", "gentoolarp-setup-demo"],
                      wezterm: ["start", "--class", "gentoolarp-setup-demo"], xterm: ["-class", "gentoolarp-setup-demo"] }
-        return t ? [t].concat(as[t]) : []
+        return t ? [t].concat(extraLook ?? [], as[t]) : []
+    }
+    // the shell's look for them, which their own settings only get at the end
+    property var extraLook: null
+    Process {
+        id: sampler
+        command: ["python3", Quickshell.shellPath("setup.py"), "sample", app.extraCommand[0] ?? ""]
+        stdout: StdioCollector { id: sampled }
+        onExited: { let look = []; try { look = JSON.parse(sampled.text) } catch (e) {} app.extraLook = look }
     }
     onStepChanged: {
         seen[step] = true
         liveSoon.restart()
         const here = Hyprland.focusedWorkspace?.toplevels?.values.length ?? 1
+        if (step === "windows") { extraLook = null; sampler.running = true }
         extras = step === "windows" ? Math.max(0, here < 2 ? 3 - here : 0) : 0
     }
     // closing and opening one of them shows an animation
@@ -476,7 +514,7 @@ ShellRoot {
     Timer { id: blink; interval: 700; onTriggered: if (app.step === "windows") app.extras += 1 }
     Timer { id: unblink; interval: 1600; onTriggered: app.extras = 0 }
     Variants {
-        model: Array.from({ length: app.extraCommand.length ? app.extras : 0 }, (_, n) => n)
+        model: Array.from({ length: app.extraCommand.length && app.extraLook ? app.extras : 0 }, (_, n) => n)
         Process { required property var modelData; command: app.extraCommand; running: true }
     }
 
@@ -845,6 +883,105 @@ ShellRoot {
         FrameAnimation { running: lt.alive && lt.visible; onTriggered: lt.time += Math.min(frameTime, 0.05) }
     }
 
+    // The light behind the finish page's check mark, and what sets off the rest
+    component Party: ShaderEffect {
+        id: pt
+        property Item source: null      // the check mark
+        property var confetti: null
+        property bool started: false
+        readonly property bool on: started && app.step === "apply" && app.outcome === "done"
+        property real age: 0
+        property real hit: 0
+        property point heart: Qt.point(0.5, 0.3)
+        property size area: Qt.size(Math.max(1, width), Math.max(1, height))
+        property color light: pal.accent
+        property color second: pal.warm
+        readonly property real surge: on ? 0.9 * Math.exp(-age * 1.8) + 0.3 * Math.min(1, age) : 0
+        visible: on
+        fragmentShader: Qt.resolvedUrl("shaders/reward.frag.qsb")
+        function middle() { return source ? source.mapToItem(pt, source.width / 2, source.height / 2) : Qt.point(width / 2, height / 3) }
+        function wave(count) {
+            const m = middle()
+            hit = 0
+            confetti.fire(m.x, m.y, -90, 180, 0.75, count)
+        }
+        function start() { age = 0; started = true; wave(100) }
+        FrameAnimation {
+            running: pt.on
+            onTriggered: {
+                const dt = Math.min(frameTime, 0.05), was = pt.age
+                pt.age += dt
+                pt.hit += dt
+                const m = pt.middle()
+                pt.heart = Qt.point(m.x / pt.width, m.y / pt.height)
+                for (const [when, side] of [[0.32, 0], [0.50, 1]])
+                    if (was < when && pt.age >= when) pt.confetti.fire(side * pt.width, pt.height * 0.98, side ? -116 : -64, 19, 2.9, 80)
+            }
+        }
+    }
+
+    component Confetti: Item {
+        id: cf
+        readonly property real unit: height / 1080
+        property var bits: []
+        property int at: 0
+        property int flying: 0
+        enabled: false
+        // from x, y towards an angle in degrees, give or take the spread
+        function fire(x, y, angle, spread, power, count) {
+            const tones = [pal.accent, pal.accent, pal.warm, Qt.lighter(pal.accent, 1.35), pal.text,
+                Qt.hsla((pal.accent.hslHue + 0.12) % 1, 0.8, 0.68, 1), Qt.hsla((pal.accent.hslHue + 0.88) % 1, 0.8, 0.68, 1)]
+            for (let i = 0; i < count && pool.count; i++) {
+                const it = pool.itemAt(at)
+                const a = (angle + (Math.random() * 2 - 1) * spread) * Math.PI / 180
+                const v = (350 + 900 * Math.random()) * power * unit
+                const kind = Math.random(), w = (10 + 8 * Math.random()) * unit
+                it.width = w
+                it.height = kind < 0.2 ? w : kind < 0.35 ? w * 2.6 : w * 1.5
+                it.radius = kind < 0.2 ? w / 2 : 1.5 * unit
+                it.color = tones[Math.floor(Math.random() * tones.length)]
+                bits[at] = { x: x, y: y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, turn: Math.random() * 360, spin: (Math.random() - 0.5) * 540,
+                             flip: Math.random() * 6, roll: 5 + 9 * Math.random(), drag: 1.5 + 1.1 * Math.random(), left: 3 + 1.8 * Math.random() }
+                at = (at + 1) % pool.count
+            }
+            flying = 1
+        }
+        Repeater {
+            id: pool
+            model: app.step === "apply" ? 260 : 0
+            onCountChanged: { cf.bits = []; cf.at = 0; cf.flying = 0 }
+            Rectangle { property real flip: 1; visible: false; antialiasing: true; transform: Scale { origin.y: height / 2; yScale: flip } }
+        }
+        FrameAnimation {
+            running: cf.flying > 0
+            onTriggered: {
+                const dt = Math.min(frameTime, 0.05)
+                let left = 0
+                for (let i = 0; i < pool.count; i++) {
+                    const b = cf.bits[i], it = b ? pool.itemAt(i) : null
+                    if (!it) continue
+                    b.left -= dt
+                    if (b.left <= 0 || b.y > cf.height + 40) { it.visible = false; cf.bits[i] = null; continue }
+                    const slow = Math.exp(-b.drag * dt)
+                    b.vx *= slow
+                    b.vy = b.vy * slow + 760 * cf.unit * dt
+                    b.flip += b.roll * dt
+                    b.turn += b.spin * dt * 0.6
+                    b.x += (b.vx + Math.sin(b.flip * 0.55) * 55 * cf.unit) * dt
+                    b.y += b.vy * dt
+                    it.x = b.x - it.width / 2
+                    it.y = b.y - it.height / 2
+                    it.rotation = b.turn
+                    it.flip = Math.cos(b.flip)
+                    it.opacity = Math.min(1, b.left * 1.6)
+                    it.visible = true
+                    left++
+                }
+                cf.flying = left
+            }
+        }
+    }
+
     // Pages take turns in two slots
     component Slot: Loader {
         id: slot
@@ -913,7 +1050,7 @@ ShellRoot {
         ScreencopyView {
             id: still
             anchors.fill: parent
-            captureSource: cover.visible && !side.visible ? app.screen : null      // once the panel is out of the picture
+            captureSource: cover.visible && !side.visible && (app.settled || app.fault !== "") ? app.screen : null      // once the panel is out of the picture
             live: false
             opacity: pal.clamp(frost.value * 5)
             layer.enabled: true
@@ -928,7 +1065,8 @@ ShellRoot {
                 saturation: 0.55 * pal.clamp(frost.value)
             }
         }
-        Light { anchors.fill: parent; opacity: pal.clamp(frost.value); cover: 0.40; gain: 1.5 }
+        Light { anchors.fill: parent; opacity: pal.clamp(frost.value); cover: 0.40; gain: 1.5 + party.surge }
+        Party { id: party; anchors.fill: parent; opacity: pal.clamp(frost.value); confetti: confetti }
 
         FocusScope {
             id: big
@@ -959,6 +1097,7 @@ ShellRoot {
                 color: pal.bad
             }
         }
+        Confetti { id: confetti; anchors.fill: parent; opacity: pal.clamp(frost.value) }
     }
 
     PanelWindow {
@@ -2026,7 +2165,9 @@ options: (app.fresh ? [] : [["keep", "As they are"]]).concat([["springy", "Bounc
                                 required property var modelData
                                 required property int index
                                 readonly property var now: app.c.screens[modelData.name]
-                                readonly property int si: Math.max(0, modelData.scales.findIndex(s => Math.abs(s - now.scale) < 0.005))
+                                // a typed one gets its own place on the slider
+                                readonly property var sizes: modelData.scales.some(s => Math.abs(s - now.scale) < 0.005) ? modelData.scales : modelData.scales.concat([now.scale]).sort((a, b) => a - b)
+                                readonly property int si: Math.max(0, sizes.findIndex(s => Math.abs(s - now.scale) < 0.005))
                                 width: parent.width
                                 spacing: 7
                                 bottomPadding: 10
@@ -2039,10 +2180,15 @@ options: (app.fresh ? [] : [["keep", "As they are"]]).concat([["springy", "Bounc
                                         label: "Size"
                                         help: ["How big everything is drawn. Higher makes text and buttons larger."]
                                         Slider {
-                                            to: mon.modelData.scales.length - 1
+                                            to: mon.sizes.length - 1
                                             value: mon.si
                                             shownAs: Math.round(mon.now.scale * 100) + "%"
-                                            onMoved: v => change(mon.modelData.name, { scale: mon.modelData.scales[v] })
+                                            onMoved: v => change(mon.modelData.name, { scale: mon.sizes[v] })
+                                            take: n => {
+                                                const percent = n < 5 ? n * 100 : n, s = app.nearScale(mon.modelData, percent)
+                                                if (Math.abs(s * 100 - percent) >= 1) app.say(Math.round(percent) + "% doesn't fit this screen, " + Math.round(s * 100) + "% does")
+                                                change(mon.modelData.name, { scale: s })
+                                            }
                                         }
                                     }
                                 }
@@ -2238,24 +2384,35 @@ options: (app.fresh ? [] : [["keep", "As they are"]]).concat([["springy", "Bounc
     Component {
         id: applyPage
         Item {
+            id: end
             readonly property bool done: app.outcome === "done"
             readonly property bool failed: app.outcome === "fail"
             readonly property string why: Object.values(app.steps).find(s => s.state === "fail")?.note ?? ""
+            property bool won: false        // done, and the check mark is out
+            readonly property real age: won ? party.age : 0
+            onDoneChanged: if (!done) won = false
+            Component.onCompleted: party.started = false
+            Component.onDestruction: if (party.source === ring) party.source = null
+            // a breath before it goes off
+            Timer { interval: 420; running: end.done && !end.won; onTriggered: { party.source = ring; end.won = true; party.start() } }
+            Spring { id: hush; omega: 13; zeta: 1; target: end.done ? 1 : 0 }
+            Spring { id: settle; omega: 9; zeta: 0.75; target: end.won ? 1 : 0 }
             Column {
                 anchors.horizontalCenter: parent.horizontalCenter
-                y: 40
+                y: 40 + 36 * settle.value
                 width: 620
                 spacing: 0
                 Rise {
                     order: 0
-                    height: 150
+                    height: 150 + 14 * settle.value
                     Item {
                         id: ring
                         anchors.horizontalCenter: parent.horizontalCenter
                         width: 104
                         height: 104
+                        scale: 1 + 0.25 * settle.value - 0.1 * hush.value * (end.won ? 0 : 1)
                         readonly property color tone: failed ? pal.bad : pal.accent
-                        Spring { id: full; omega: 12; zeta: 0.6; target: app.outcome !== "" ? 1 : 0 }
+                        Spring { id: full; omega: end.won ? 15 : 12; zeta: end.won ? 0.42 : 0.6; target: end.failed || end.won ? 1 : 0 }
                         Rectangle {
                             anchors.centerIn: parent
                             width: 104; height: 104; radius: 52
@@ -2264,11 +2421,20 @@ options: (app.fresh ? [] : [["keep", "As they are"]]).concat([["springy", "Bounc
                             layer.enabled: true
                             layer.effect: MultiEffect { blurEnabled: true; blur: 1; blurMax: 48; autoPaddingEnabled: true }
                         }
-                        // three dots chase each other until it is done
+                        // how far it is, around three dots that chase each other
+                        Shape {
+                            anchors.fill: parent
+                            opacity: 1 - pal.clamp(full.value * 2)
+                            preferredRendererType: Shape.CurveRenderer
+                            Spring { id: far; omega: 11; zeta: 1; target: end.done ? 1 : app.jobs.filter(j => ["done", "skip"].includes(app.steps[j[0]]?.state)).length / Math.max(1, app.jobs.length) }
+                            ShapePath { fillColor: "transparent"; strokeColor: pal.a(pal.text, 0.12); strokeWidth: 5; PathAngleArc { centerX: 52; centerY: 52; radiusX: 48; radiusY: 48; startAngle: 0; sweepAngle: 360 } }
+                            ShapePath { fillColor: "transparent"; strokeColor: far.value > 0.004 ? pal.accent : "transparent"; strokeWidth: 5; capStyle: ShapePath.RoundCap; PathAngleArc { centerX: 52; centerY: 52; radiusX: 48; radiusY: 48; startAngle: -90; sweepAngle: 360 * pal.clamp(far.value) } }
+                        }
                         Item {
                             anchors.fill: parent
                             opacity: 1 - pal.clamp(full.value * 2)
-                            RotationAnimation on rotation { running: app.outcome === ""; loops: Animation.Infinite; from: 0; to: 360; duration: 1500 }
+                            scale: 0.8 - 0.72 * hush.value
+                            RotationAnimation on rotation { running: !end.won && !end.failed; loops: Animation.Infinite; from: 0; to: 360; duration: 1500 }
                             Repeater {
                                 model: 3
                                 Item {
@@ -2284,21 +2450,60 @@ options: (app.fresh ? [] : [["keep", "As they are"]]).concat([["springy", "Bounc
                             width: 88; height: 88; radius: 44
                             scale: Math.max(0, full.value)
                             color: ring.tone
-                            Text { anchors.centerIn: parent; text: pal.g(failed ? 0xF0156 : 0xF012C); font.family: pal.icons; font.pixelSize: 50; color: failed ? "#2a0a10" : pal.ink }
+                            // the check mark is drawn, the cross is just there
+                            Item {
+                                anchors.verticalCenter: parent.verticalCenter
+                                x: (88 - mark.width) / 2
+                                width: mark.width * (end.failed ? 1 : pal.clamp((end.age - 0.10) / 0.22))
+                                height: mark.height
+                                clip: !end.failed && end.age < 0.4
+                                Text { id: mark; text: pal.g(failed ? 0xF0156 : 0xF012C); font.family: pal.icons; font.pixelSize: 50; color: failed ? "#2a0a10" : pal.ink }
+                            }
+                            // once more
+                            MouseArea {
+                                anchors.fill: parent
+                                enabled: end.won
+                                cursorShape: Qt.PointingHandCursor
+                                onPressed: { full.velocity = -7; party.wave(60) }
+                            }
                         }
                     }
                 }
                 Rise {
                     order: 2
-                    height: 62
+                    height: 62 + 40 * settle.value
                     Text {
                         anchors.horizontalCenter: parent.horizontalCenter
-                        text: done ? "Ready" : failed ? "That didn't work" : "Setting up…"
+                        visible: !end.won
+                        opacity: 1 - hush.value
+                        text: failed ? "That didn't work" : "Setting up…"
                         font.family: pal.font
                         font.pixelSize: 38
                         font.weight: Font.Bold
                         font.letterSpacing: -0.9
                         color: pal.text
+                    }
+                    Row {
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        visible: end.won
+                        Repeater {
+                            model: Array.from("All yours")
+                            Text {
+                                id: letter
+                                required property string modelData
+                                required property int index
+                                Spring { id: hop; omega: 17; zeta: 0.42; target: end.age > 0.14 + letter.index * 0.045 ? 1 : 0 }
+                                text: modelData
+                                font.family: pal.font
+                                font.pixelSize: 72
+                                font.weight: Font.ExtraBold
+                                font.letterSpacing: -2
+                                color: pal.mix(pal.accent, pal.text, pal.clamp((end.age - 0.5 - index * 0.045) * 1.6))
+                                opacity: pal.clamp(hop.value * 1.8)
+                                scale: 0.3 + 0.7 * hop.value
+                                transform: Translate { y: 46 * (1 - hop.value) }
+                            }
+                        }
                     }
                 }
                 // steps, making room for the shortcuts when all is done
@@ -2308,8 +2513,9 @@ options: (app.fresh ? [] : [["keep", "As they are"]]).concat([["springy", "Bounc
                     spacing: 4
                     topPadding: 8
                     bottomPadding: 14
+                    opacity: end.won ? pal.clamp(end.age * 2 - 1) : 1 - hush.value
                     Repeater {
-                        model: app.jobs.filter(j => !done || ["skip", "fail"].includes(app.steps[j[0]]?.state))
+                        model: app.jobs.filter(j => !end.won || ["skip", "fail"].includes(app.steps[j[0]]?.state))
                         Rise {
                             id: job
                             required property var modelData
@@ -2318,8 +2524,10 @@ options: (app.fresh ? [] : [["keep", "As they are"]]).concat([["springy", "Bounc
                             order: 3 + index
                             height: 38
                             Text {
+                                Spring { id: tick; omega: 20; zeta: 0.4; target: job.st.state === "done" ? 1 : 0; Component.onCompleted: snap() }
                                 x: 6
                                 anchors.verticalCenter: parent.verticalCenter
+                                scale: job.st.state === "done" ? Math.max(0, 0.2 + 0.8 * tick.value) : 1
                                 text: pal.g(job.st.state === "done" ? 0xF012C : job.st.state === "fail" ? 0xF0156 : job.st.state === "skip" ? 0xF0026 : 0xF09DE)
                                 font.family: pal.icons
                                 font.pixelSize: job.st.state === "" || job.st.state === "busy" ? 11 : 17
@@ -2349,28 +2557,43 @@ options: (app.fresh ? [] : [["keep", "As they are"]]).concat([["springy", "Bounc
                 }
                 Item {
                     anchors.horizontalCenter: parent.horizontalCenter
-                    visible: done
+                    visible: end.won
                     width: tips.implicitWidth
-                    height: 86
-                    opacity: pal.clamp(full.value * 1.5 - 0.5)
+                    height: tips.implicitHeight ? 124 : 16
                     Row {
                         id: tips
-                        spacing: 34
+                        spacing: 12
                         Repeater {
                             model: app.handmade || app.c.theme === undefined ? [] : ["launcher", "themes", "canvas", "notifications", "lock"].map(id => app.actions.find(a => a.id === id)).filter(a => a && app.keysOf(a)).slice(0, 4)
-                            Column {
+                            Rectangle {
                                 id: tipc
                                 required property var modelData
-                                spacing: 9
-                                Caps { anchors.horizontalCenter: parent.horizontalCenter; keys: app.keysOf(tipc.modelData) }
-                                Text { anchors.horizontalCenter: parent.horizontalCenter; text: tipc.modelData.label; font.family: pal.font; font.pixelSize: 13; color: pal.dim }
+                                required property int index
+                                Spring { id: pop; omega: 15; zeta: 0.5; target: end.age > 0.62 + tipc.index * 0.085 ? 1 : 0 }
+                                width: Math.max(132, tipIn.implicitWidth + 36)
+                                height: 88
+                                radius: 20
+                                color: pal.a(pal.room, 0.5)
+                                border.width: 1
+                                border.color: pal.a(pal.text, 0.14)
+                                opacity: pal.clamp(pop.value * 1.6)
+                                scale: 0.6 + 0.4 * pop.value
+                                transform: Translate { y: 34 * (1 - pop.value) }
+                                Column {
+                                    id: tipIn
+                                    anchors.centerIn: parent
+                                    spacing: 11
+                                    Caps { anchors.horizontalCenter: parent.horizontalCenter; keys: app.keysOf(tipc.modelData) }
+                                    Text { anchors.horizontalCenter: parent.horizontalCenter; text: tipc.modelData.label; font.family: pal.font; font.pixelSize: 13; color: pal.a(pal.text, 0.85) }
+                                }
                             }
                         }
                     }
                 }
                 Text {
                     anchors.horizontalCenter: parent.horizontalCenter
-                    visible: done && app.relogin
+                    visible: end.won && app.relogin
+                    opacity: pal.clamp(end.age * 2.5 - 2)
                     text: "Log out once to start the canvas gestures."
                     bottomPadding: 18
                     font.family: pal.font
@@ -2379,8 +2602,10 @@ options: (app.fresh ? [] : [["keep", "As they are"]]).concat([["springy", "Bounc
                 }
                 Row {
                     anchors.horizontalCenter: parent.horizontalCenter
-                    visible: app.outcome !== ""
-                    opacity: pal.clamp(full.value)
+                    visible: end.failed || end.won
+                    Spring { id: last; omega: 14; zeta: 0.6; target: end.age > 0.95 ? 1 : 0 }
+                    opacity: pal.clamp(end.failed ? full.value : last.value)
+                    transform: Translate { y: end.failed ? 0 : 26 * (1 - last.value) }
                     spacing: 12
                     Btn { visible: failed; big: true; text: "Back"; onClicked: { app.outcome = ""; app.go("review") } }
                     Btn { visible: failed; big: true; text: "Close"; onClicked: app.close() }
@@ -2607,6 +2832,7 @@ options: (app.fresh ? [] : [["keep", "As they are"]]).concat([["springy", "Bounc
         property real step: 1
         property real value: 0
         property string shownAs: ""
+        property var take: null         // what to do with a typed number, where the value isn't what is shown
         signal moved(real v)
         property real radius: 10
         width: 270
@@ -2694,7 +2920,8 @@ options: (app.fresh ? [] : [["keep", "As they are"]]).concat([["springy", "Bounc
                 onActiveFocusChanged: if (activeFocus) selectAll(); else take()
                 function take() {
                     const n = parseFloat(text.replace(",", "."))
-                    if (text !== sl.label && !isNaN(n)) { const v = sl.snapTo(sl.part ? n / 100 : n); if (v !== sl.value) sl.moved(v) }
+                    if (text !== sl.label && !isNaN(n) && sl.take) sl.take(n)
+                    else if (text !== sl.label && !isNaN(n)) { const v = sl.snapTo(sl.part ? n / 100 : n); if (v !== sl.value) sl.moved(v) }
                     text = Qt.binding(() => sl.label)
                 }
                 Keys.onReturnPressed: { take(); sl.forceActiveFocus() }
