@@ -4,6 +4,7 @@
 #   autologin on USER      scripts/setup-root runs these two
 #   autologin off
 set -eu
+umask 022
 PATH=/usr/sbin:/usr/bin:/sbin:/bin:/usr/host/bin
 export PATH
 here=$(dirname "$(readlink -f "$0")")
@@ -24,9 +25,10 @@ keep() { [ -e "$1.before-gentoolarp" ] || cp -p "$1" "$1.before-gentoolarp"; }
 first_console() {
 	case $(cat /proc/1/comm) in
 	systemd)
+		agetty=$(command -v agetty) || return 1
 		[ "$1" = on ] || return 0
 		mkdir -p /etc/systemd/system/getty@tty1.service.d
-		printf '[Service]\nExecStart=\nExecStart=-%s %s --noclear tty1 linux\n' "$getty" "$(command -v agetty)" \
+		printf '[Service]\nExecStart=\nExecStart=-%s %s --noclear tty1 linux\n' "$getty" "$agetty" \
 			>/etc/systemd/system/getty@tty1.service.d/gentoolarp-shell.conf
 		;;
 	dinit)
@@ -46,6 +48,8 @@ first_console() {
 		done
 		return 1
 		;;
+	# these don't look at inittab
+	openrc-init | runit | s6-svscan) return 1 ;;
 	*)
 		! grep -qs "^[^#]*:$getty " /etc/inittab || return 0
 		grep -qsE '^[^#:]*:[^:]*:respawn:[^ ]*agetty .*tty1( |$)' /etc/inittab || return 1

@@ -26,7 +26,7 @@ def run(*cmd, timeout=3):
     if not shutil.which(cmd[0]):
         return ""
     try:
-        out = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+        out = subprocess.run(cmd, capture_output=True, text=True, errors="replace", timeout=timeout)
         return out.stdout.strip() if out.returncode == 0 else ""
     except (OSError, subprocess.SubprocessError):
         return ""

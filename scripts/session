@@ -1,23 +1,40 @@
 #!/bin/sh
 # Starts the desktop from a login on the console. The installer has the login shell's profile
 # source this on the first console; it comes back there when Hyprland can't start.
+
+# start-hyprland runs this in place of Hyprland, see below. After a crash it would start again in safe
+# mode, which doesn't lock: nobody has given a password yet, so log out instead
+case "${1:-}" in --*)
+	case " $* " in *" --safe-mode "*) [ ! -e /run/gentoolarp-shell-login/lock ] || { kill "$PPID"; exit 1; } ;; esac
+	exec Hyprland "$@" ;;
+esac
+
 export XDG_SESSION_TYPE=wayland XDG_CURRENT_DESKTOP=Hyprland
 session_log=${XDG_STATE_HOME:-$HOME/.local/state}/gentoolarp-shell/session.log
 mkdir -p "$(dirname "$session_log")"
+# a full disk is no reason not to start
+touch "$session_log" 2>/dev/null || session_log=/dev/null
 if command -v start-hyprland >/dev/null 2>&1; then session_start=start-hyprland; else session_start=Hyprland; fi
 
 # logged in without a password: this console must not be left open, whatever happens
-session_open=
+session_open= session_self=${XDG_CONFIG_HOME:-$HOME/.config}/quickshell/scripts/session
 if [ -e /run/gentoolarp-shell-login/lock ]; then session_open=1; stty -isig; fi
+if [ -n "$session_open" ] && [ "$session_start" = start-hyprland ] && [ -x "$session_self" ]; then
+	set -- "$session_start" --path "$session_self"
+else
+	set -- "$session_start"
+fi
 
 session_since=$(date +%s)
 if [ -n "$DBUS_SESSION_BUS_ADDRESS" ] || [ -S "$XDG_RUNTIME_DIR/bus" ]; then
-	"$session_start" >"$session_log" 2>&1
+	"$@" >"$session_log" 2>&1
 else
-	dbus-run-session -- "$session_start" >"$session_log" 2>&1
+	dbus-run-session -- "$@" >"$session_log" 2>&1
 fi
 # logged out; but after a few seconds it is rather that it didn't work
 if [ $(($(date +%s) - session_since)) -ge 10 ]; then exit 0; fi
 echo "The desktop didn't start. What it said is in $session_log, the end of it:"
 tail -n 15 "$session_log"
 if [ -n "$session_open" ]; then sleep 10; exit 0; fi
+# for fish, which runs this and logs out if it went well
+false

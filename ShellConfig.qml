@@ -33,6 +33,7 @@ QtObject {
         trayCompanions: {}      // tray ids folded into another app's menu: { "app id": "helper id" }
     })
     property var saved: ({})
+    property string unreadable: ""  // the file's text when it isn't valid; kept as config.json.broken before a change replaces it
     property var trial: ({})        // shown without being saved, while the setup wizard is open
 
     readonly property string monitor: String(value("monitor"))
@@ -48,11 +49,14 @@ QtObject {
     readonly property string wallpaper: String(value("wallpaper"))
     readonly property int volumeStep: Math.max(1, Math.min(20, parseInt(value("volumeStep")) || defaults.volumeStep))
     readonly property string terminal: String(value("terminal"))
-    readonly property int lockAfter: Math.max(0, parseInt(value("lockAfter")) || 0)
-    readonly property int screenOffAfter: Math.max(0, parseInt(value("screenOffAfter")) || 0)
+    readonly property int lockAfter: Math.max(0, Math.min(10080, parseInt(value("lockAfter")) || 0))
+    readonly property int screenOffAfter: Math.max(0, Math.min(10080, parseInt(value("screenOffAfter")) || 0))
     readonly property string screenshotDir: String(value("screenshotDir")).replace(/^~(?=\/|$)/, Quickshell.env("HOME"))
     readonly property string logo: String(value("logo")).replace(/^~(?=\/|$)/, Quickshell.env("HOME"))
     readonly property var trayCompanions: value("trayCompanions")
+
+    // For whatever isn't part of the shell: without the allocator setting hypr/gentoolarp-shell.lua gives the bar
+    readonly property var appEnv: Quickshell.env("MALLOC_CONF") === "narenas:2,background_thread:true,dirty_decay_ms:1000,muzzy_decay_ms:0" ? ({ MALLOC_CONF: null }) : ({})
 
     // Terminal apps: the terminal from the settings, else $TERMINAL, else the first one
     // installed. All of these take a command after -e, bar the two that take it bare.
@@ -60,13 +64,23 @@ QtObject {
         + 'command -v "$t" >/dev/null 2>&1 || continue; case ${t##*/} in gnome-terminal) exec "$t" -- "$@";; wezterm) exec "$t" start -- "$@";; '
         + '*) exec "$t" -e "$@";; esac; done; notify-send "Terminal" "No terminal found. Set one in Settings, under Shell."'
 
-    function value(key) { return trial[key] ?? saved[key] ?? defaults[key] }
+    function value(key) { return usable(key, trial[key]) ?? usable(key, saved[key]) ?? defaults[key] }
+    // a value of the wrong kind, from editing the file by hand, counts as not set
+    function usable(key, v) {
+        const d = defaults[key]
+        if (d === undefined || v === undefined || v === null) return v
+        if (typeof d === "number" && typeof v === "string") { const n = parseFloat(v); return isNaN(n) ? undefined : n }
+        if (typeof d === "string" && typeof v === "number") return String(v)
+        return typeof v === typeof d && !Array.isArray(v) ? v : undefined
+    }
     function changed(key) { return saved[key] !== undefined }
     function set(key, v) {
         const next = Object.assign({}, saved)
         if (v === defaults[key]) delete next[key]
         else next[key] = v
         saved = next
+        if (unreadable) Quickshell.execDetached(["sh", "-c", 'printf %s "$1" > "$2"', "sh", unreadable, file.path + ".broken"])
+        unreadable = ""
         file.setText(JSON.stringify(next, null, 2) + "\n")
     }
     function reset(key) { set(key, defaults[key]) }
@@ -81,9 +95,12 @@ QtObject {
         onLoaded: {
             try {
                 const data = JSON.parse(text() || "{}")
-                if (data && typeof data === "object" && !Array.isArray(data)) config.saved = data
+                if (!data || typeof data !== "object" || Array.isArray(data)) throw new Error("not a list of settings")
+                config.saved = data
+                config.unreadable = ""
             } catch (e) {
                 console.warn("config.json:", e.message)     // keep the last good values
+                config.unreadable = text()
             }
         }
     }

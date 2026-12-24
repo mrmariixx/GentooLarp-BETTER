@@ -16,7 +16,9 @@ Item {
 
     signal dismissed()
 
-    readonly property int columns: 9
+    property real maxWidth: Infinity
+    // nine, or as many as a narrow or upright screen has room for
+    readonly property int columns: Math.max(1, Math.min(9, Math.floor((maxWidth - 2 * pad) / cellWidth)))
     readonly property int rows: 4
     readonly property real cellWidth: 104
     readonly property real cellHeight: 98
@@ -30,13 +32,28 @@ Item {
     readonly property color textColor: Theme.colors.textPrimary ?? "#ffffff"
 
     // Visible apps by name; the same app installed under two ids is listed once.
-    readonly property var apps: {
+    // The entries come in one at a time: they are listed once all are there, instead of
+    // building the whole grid again for each.
+    property var apps: []
+    readonly property var entries: DesktopEntries.applications.values
+    onEntriesChanged: Qt.callLater(listApps)
+    Component.onCompleted: listApps()
+    function listApps() {
         const seen = {}
-        return DesktopEntries.applications.values.filter(entry => {
+        apps = entries.filter(entry => {
             const key = entry.name.trim() + "\n" + entry.execString
             if (entry.noDisplay || seen[key]) return false
             return seen[key] = true
         }).sort((a, b) => a.name.trim().localeCompare(b.name.trim()))
+    }
+
+    // Qt keeps the last hundred icons it looked up, each with the full size picture from its
+    // file (15 MB and more). Asking for a hundred that don't exist pushes them out; the grid
+    // has its own small ones by then.
+    Timer {
+        id: tidy
+        interval: 1500
+        onTriggered: { for (var i = 0; i < 110; i++) Quickshell.iconPath("no-such-icon-" + i, true) }
     }
 
     // Launch counts, so the apps you actually use float to the top.
@@ -47,7 +64,7 @@ Item {
         printErrors: false
         onLoaded: {
             try {
-                launcher.usage = JSON.parse(text())
+                launcher.usage = JSON.parse(text()) || {}
             } catch (e) {}
         }
     }
@@ -124,8 +141,11 @@ Item {
         counts[entry.id] = (counts[entry.id] || 0) + 1
         usage = counts
         usageFile.setText(JSON.stringify(counts))
-        if (entry.runInTerminal) Quickshell.execDetached(["sh", "-c", ShellConfig.terminalScript, "sh", ShellConfig.terminal].concat(entry.command))
-        else entry.execute()
+        Quickshell.execDetached({
+            command: entry.runInTerminal ? ["sh", "-c", ShellConfig.terminalScript, "sh", ShellConfig.terminal].concat(entry.command) : entry.command,
+            environment: ShellConfig.appEnv,
+            workingDirectory: entry.workingDirectory
+        })
         dismissed()
     }
 
@@ -340,6 +360,7 @@ Item {
                             visible: cell.iconSource !== ""
                             source: cell.iconSource
                             asynchronous: true
+                            onStatusChanged: if (status === Image.Ready) tidy.restart()
                         }
                         // No icon in the theme: a lettered disc instead
                         Rectangle {

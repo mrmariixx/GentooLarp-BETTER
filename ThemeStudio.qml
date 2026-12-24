@@ -159,7 +159,7 @@ Item {
 
     // ---- bits -------------------------------------------------------------------------------------
     component Glyph: Text { font.family: studio.ui.icons; font.pixelSize: 18; color: studio.ui.dim }
-    component Word: Text { font.family: studio.ui.font; font.pixelSize: 14; color: studio.ui.text }
+    component Word: Text { textFormat: Text.PlainText; font.family: studio.ui.font; font.pixelSize: 14; color: studio.ui.text }
     component Head: Word { font.pixelSize: 11; font.weight: Font.Bold; font.letterSpacing: 1.2; color: studio.ui.accent; font.capitalization: Font.AllUppercase }
     component Knob: Rectangle {
         id: knob
@@ -250,7 +250,7 @@ Item {
                         readonly property bool on: studio.current === modelData.name
                         readonly property bool sure: studio.leaving === modelData.name
                         readonly property color raw: Qt.color(modelData.colors.barAccent)
-                        readonly property color tone: Qt.hsla(raw.hslHue, Math.max(raw.hslSaturation, 0.45), Math.max(raw.hslLightness, 0.6), 1)
+                        readonly property color tone: Qt.hsla(raw.hslHue, raw.hslSaturation > 0 ? Math.max(raw.hslSaturation, 0.45) : 0, Math.max(raw.hslLightness, 0.6), 1)
                         width: gp.cell
                         height: width * 0.6
                         Spring { id: pick; omega: 16; zeta: 0.7; target: th.on ? 1 : 0; Component.onCompleted: snap() }

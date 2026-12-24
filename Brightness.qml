@@ -41,7 +41,7 @@ QtObject {
     property Process helper: Process {
         running: state.active
         stdinEnabled: true
-        command: ["python3", Quickshell.shellPath("brightness.py")]
+        command: ["python3", "-I", "-S", Quickshell.shellPath("brightness.py")]
         stdout: SplitParser {
             onRead: data => {
                 var m

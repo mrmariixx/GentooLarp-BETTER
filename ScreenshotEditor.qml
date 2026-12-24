@@ -88,6 +88,7 @@ Item {
 
     function load(path) {
         discard()
+        spent = false
         selected = -1
         editing = -1
         source = ""
@@ -110,7 +111,12 @@ Item {
     function discard() {
         const path = source.toString().replace(/^file:\/\//, "")
         if (path.startsWith(cacheDir + "/")) Quickshell.execDetached(["rm", "-f", path])
+        spent = true
+        if (!visible) source = ""
     }
+    // Done with the shot: the picture goes too, once it is out of sight.
+    property bool spent: true
+    onVisibleChanged: if (!visible && spent) source = ""
     function reset() {
         forceActiveFocus()
     }
@@ -119,7 +125,13 @@ Item {
         past = past.concat([{ marks: marks, crop: crop }])
         future = []
     }
+    // Ends a drag the pointer still holds as if it was let go here; switching tools or
+    // exporting halfway would leave the mark hidden behind its draft.
+    function settle() {
+        if (dragMode !== "") release(viewScale)
+    }
     function undo() {
+        if (dragCrop) settle()
         if (!past.length || busy) return
         draft = null
         editing = -1
@@ -132,6 +144,7 @@ Item {
         if (selected >= marks.length) selected = -1
     }
     function redo() {
+        if (dragCrop) settle()
         if (!future.length || busy) return
         draft = null
         editing = -1
@@ -145,6 +158,7 @@ Item {
     }
     function pickTool(name) {
         if (busy) return
+        settle()
         tool = tool === name ? "" : name
         selected = -1
         hover = ""
@@ -161,6 +175,9 @@ Item {
     }
     function deleteSelected() {
         if (!selectedMark) return
+        draft = null
+        editing = -1
+        dragMode = ""
         remember()
         marks = marks.filter((m, i) => i !== selected)
         selected = -1
@@ -347,6 +364,7 @@ Item {
     // `file` names the saved file (Save As); otherwise it is named by the time.
     function exportAs(kind, file) {
         if (busy || !ready) return
+        settle()
         tool = ""
         draft = null
         naming = false
@@ -362,16 +380,19 @@ Item {
             if (!result.saveToFile(raw)) {
                 console.warn("screenshot: could not write", raw)
                 editor.busy = false
+                editor.exporting(kind)
                 editor.exported(false, "")
                 return
             }
             exportProc.output = out
-            exportProc.command = ["sh", "-c", exportProc.script, "sh", raw, geometry, out, kind, editor.imageWidth + "x" + editor.imageHeight]
+            exportProc.command = ["sh", "-c", exportProc.script, "sh", raw, geometry, out, kind, editor.imageWidth + "x" + editor.imageHeight,
+                                  out.substring(out.lastIndexOf(".") + 1).toLowerCase()]
             exportProc.running = true
             editor.exporting(kind)
         }, Qt.size(imageWidth / pixelRatio, imageHeight / pixelRatio))   // the grab multiplies by the window scale
         if (!started) {
             busy = false
+            exporting(kind)
             exported(false, "")
         }
     }
@@ -379,8 +400,10 @@ Item {
     Process {
         id: exportProc
         property string output: ""
-        readonly property string script: 'mkdir -p "$(dirname "$3")" && magick "$1" -resize "$5!" -crop "$2" +repage "$3"; s=$?; rm -f "$1"; '
-                                       + '[ $s -eq 0 ] || exit $s; [ "$4" = copy ] && wl-copy --type image/png < "$3"; exit 0'
+        // Written beside the grab and then moved: magick reads % in a name as a pattern, and a
+        // full disk must not eat the file being replaced.
+        readonly property string script: 'mkdir -p "$(dirname "$3")" && magick "$1" -resize "$5!" -crop "$2" +repage "$6:$1.out" && mv -fT "$1.out" "$3"; s=$?; '
+                                       + 'rm -f "$1" "$1.out"; [ $s -eq 0 ] || exit $s; [ "$4" != copy ] || wl-copy --type image/png < "$3"'
         onExited: code => {
             editor.busy = false
             editor.exported(code === 0, output)
@@ -394,6 +417,7 @@ Item {
 
     function openSaveAs() {
         if (busy || !ready) return
+        settle()
         tool = ""
         nameTaken = false
         nameInput.text = "screenshot-" + Qt.formatDateTime(new Date(), "yyyyMMdd-HHmmss")
@@ -507,7 +531,7 @@ Item {
                 if (dragMode.indexOf("t") !== -1) y0 = q.y
                 if (dragMode.indexOf("b") !== -1) y1 = q.y
             }
-            const l = Math.round(Math.min(x0, x1)), t = Math.round(Math.min(y0, y1))
+            const l = Math.min(imageWidth - 1, Math.round(Math.min(x0, x1))), t = Math.min(imageHeight - 1, Math.round(Math.min(y0, y1)))
             const w = Math.max(1, Math.round(Math.max(x0, x1)) - l), h = Math.max(1, Math.round(Math.max(y0, y1)) - t)
             if (dragMode === "new" && !dragged) return
             crop = Qt.rect(l, t, w, h)
@@ -599,7 +623,7 @@ Item {
             else editor.dismissed()
             break
         case Qt.Key_Return: case Qt.Key_Enter:
-            if (editor.tool === "crop") editor.tool = ""
+            if (editor.tool === "crop") editor.pickTool("")
             else editor.exportAs("copy")
             break
         case Qt.Key_V: case Qt.Key_S: editor.pickTool("select"); break
@@ -880,6 +904,7 @@ Item {
             onReleased: mouse => {
                 if (editor.tool !== "") editor.release(editor.viewScale)
             }
+            onCanceled: editor.settle()
             onClicked: {
                 if (editor.tool === "") editor.toggleExpanded()
             }

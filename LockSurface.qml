@@ -246,7 +246,7 @@ Item {
         readonly property real hourHeight: hourInk.tightBoundingRect.height
         readonly property real minuteTop: minuteFont.ascent + minuteInk.tightBoundingRect.y
         readonly property real minuteHeight: minuteInk.tightBoundingRect.height
-        readonly property string hh: Qt.formatDateTime(surface.now, "HH")
+        readonly property string hh: ShellConfig.clock24h ? Qt.formatDateTime(surface.now, "HH") : String(surface.now.getHours() % 12 || 12)
         readonly property string mm: Qt.formatDateTime(surface.now, "mm")
 
         width: hours.width + gap + minutes.width
@@ -289,8 +289,8 @@ Item {
                 x: clock.margin
                 y: clock.margin - clock.hourTop
                 spacing: -clock.hourSize * 0.02
-                Roll { value: clock.hh[0]; size: clock.hourSize; weight: Font.Bold; color: "white" }
-                Roll { value: clock.hh[1]; size: clock.hourSize; weight: Font.Bold; color: "white" }
+                Roll { value: clock.hh.length > 1 ? clock.hh[0] : ""; size: clock.hourSize; weight: Font.Bold; color: "white" }
+                Roll { value: clock.hh[clock.hh.length - 1]; size: clock.hourSize; weight: Font.Bold; color: "white" }
             }
             Row {
                 id: minutes

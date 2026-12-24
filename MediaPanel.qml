@@ -47,8 +47,21 @@ Item {
     property real scrub: 0
     readonly property real shownPlayed: scrubbing ? scrub : played
     readonly property real playhead: width * shownPlayed
-    Component.onCompleted: played = progress
+    Component.onCompleted: sync()
+    // Shown again: the fill starts where it would have been by now.
+    function sync() {
+        if (!visible) return
+        media.refresh()
+        glide.stop()
+        played = media.playing && media.length > 0 ? Math.max(0, progress - 1 / media.length) : progress
+        if (played === progress) return
+        glide.to = progress
+        glide.duration = 1000
+        glide.easing.type = Easing.Linear
+        glide.start()
+    }
     onProgressChanged: {
+        if (!visible) return
         const ahead = progress - played
         const steady = media.playing && ahead >= 0 && ahead < 0.05
         glide.stop()
@@ -105,7 +118,9 @@ Item {
             NumberAnimation { target: info; property: "slide"; to: 0; duration: 240; easing.type: Easing.OutCubic }
         }
     }
-    onVisibleChanged: if (!visible) {
+    onVisibleChanged: if (visible) sync()
+    else {
+        glide.stop()
         change.stop()
         info.opacity = 1
         info.slide = 0
@@ -114,6 +129,7 @@ Item {
     focus: true
     Keys.onPressed: event => {
         event.accepted = true
+        if (event.isAutoRepeat && [Qt.Key_Space, Qt.Key_K, Qt.Key_Return, Qt.Key_Enter].includes(event.key)) return
         switch (event.key) {
         case Qt.Key_Escape: island.dismissed(); break
         case Qt.Key_Space: case Qt.Key_K: case Qt.Key_Return: case Qt.Key_Enter: media.toggle(); break
@@ -196,6 +212,7 @@ Item {
         }
         onReleased: {
             if (!island.scrubbing) return
+            glide.stop()
             island.played = island.scrub
             island.media.seekTo(island.scrub)
             island.scrubbing = false

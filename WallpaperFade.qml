@@ -28,7 +28,7 @@ Scope {
     property string effect: "fade"
     property string lastRandom: ""
     property real seed: 0
-    property point origin: Qt.point(-1, -1)   // global logical coords, -1 = centre
+    property point origin: Qt.point(-1, -1)   // global logical coords, -1 -1 = centre
     property color accent: "#c2477a"
     property color glow: "#ffe0ec"
 
@@ -86,7 +86,7 @@ Scope {
         // Plain crossfade (kept for older callers).
         function begin(path: string): void { fade.start(path, "fade") }
         // effect: fade|circle|ripple|burn|glitch|wipe|pixel|random. x/y: global
-        // logical point the circle/ripple grow from (-1 = screen centre).
+        // logical point the circle/ripple grow from (-1 -1 = screen centre).
         function play(path: string, effect: string, accent: string, glow: string, x: real, y: real): void {
             fade.accent = accent
             fade.glow = glow
@@ -126,6 +126,7 @@ Scope {
                 visible: false
                 source: fade.source
                 asynchronous: true
+                autoTransform: true
                 cache: false
                 fillMode: Image.PreserveAspectCrop
                 // Decode at the monitor's size, not the 4K source size.
@@ -147,7 +148,7 @@ Scope {
                 property size dims: Qt.size(width, height)
                 property point origin: {
                     const o = fade.origin
-                    if (o.x < 0 || o.y < 0 || width <= 0) return Qt.point(0.5, 0.5)
+                    if (o.x === -1 && o.y === -1 || width <= 0) return Qt.point(0.5, 0.5)
                     return Qt.point(Math.max(0, Math.min(1, (o.x - layer.modelData.x) / width)),
                                     Math.max(0, Math.min(1, (o.y - layer.modelData.y) / height)))
                 }

@@ -4,14 +4,19 @@
 # the bar's picker (RegionSelect.qml) lets you choose from those stills.
 # Falls back to slurp + satty if the bar isn't running.
 shell=$(dirname "$(dirname "$(readlink -f "$0")")")
+for need in grim magick; do
+	command -v $need >/dev/null 2>&1 || { notify-send "Screenshot" "Needs $need"; exit 1; }
+done
 dir="$HOME/.cache/quickshell-shot"
 mkdir -p "$dir"
+chmod 700 "$dir"	# whole screens are in there
 # Old shots and copied files are only needed while they're being edited.
 find "$dir" -type f -mmin +120 -delete 2>/dev/null
 
 prefix="$dir/freeze-$(date +%Y%m%d-%H%M%S-%N)"
-for m in $(hyprctl monitors | sed -n 's/^Monitor \([^ ]*\) .*/\1/p'); do
-	grim -o "$m" -t ppm "$prefix-$m.ppm" &
+# A monitor that is switched off draws nothing, and grim would wait for it forever.
+for m in $(hyprctl monitors | awk '$1 == "Monitor" { name = $2 } $1 == "dpmsStatus:" && $2 != 0 { print name }'); do
+	timeout 2 grim -o "$m" -t ppm "$prefix-$m.ppm" &
 done
 printf '{"monitors":%s,"clients":%s,"cursor":%s}\n' \
 	"$(hyprctl -j monitors)" "$(hyprctl -j clients)" "$(hyprctl -j cursorpos)" > "$prefix.json"
@@ -32,6 +37,10 @@ geometry=$(slurp -d -b 00000066 -c "${accent}ff" -s "${accent}22" -w 2) || exit 
 file="$dir/shot-$(date +%Y%m%d-%H%M%S-%N).ppm"
 grim -g "$geometry" -t ppm "$file" || exit 1
 
+saved=$(sed -n 's/.*"screenshotDir": *"\([^"]*\)".*/\1/p' "$shell/config.json" 2>/dev/null)
+case $saved in "~"|"~/"*) saved=$HOME${saved#"~"} ;; esac
+saved=${saved:-$(xdg-user-dir PICTURES 2>/dev/null || echo "$HOME/Pictures")/Screenshots}
+mkdir -p "$saved"
 exec satty --filename "$file" \
-	--output-filename "$(xdg-user-dir PICTURES 2>/dev/null || echo "$HOME/Pictures")/Screenshots/satty-$(date +%Y%m%d-%H%M%S).png" \
+	--output-filename "$saved/satty-$(date +%Y%m%d-%H%M%S).png" \
 	--copy-command wl-copy --early-exit

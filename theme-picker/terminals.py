@@ -22,9 +22,15 @@ NOTE = "The shell's look; it follows the theme. Anything you add to this file wi
 
 def look(colors):
     """The theme as a terminal needs it: [background, text, cursor, the 16 colours]."""
-    sixteen = colors.get('terminalPalette') or palette.colours(colors['barAccent'])['terminalPalette']
-    light,strong,turn = palette.parse(colors.get('barAccent','#69a9fe'))
-    return colors.get('terminalBackground','#000000'),colors.get('fg','#e6e6e6'),palette.hex_of(max(light,0.72),strong,turn),sixteen
+    # Only colours: this goes into configs that can also name programs to run, and themes get passed around.
+    def colour(value, other):
+        return value if isinstance(value,str) and re.fullmatch('#[0-9a-fA-F]{6}',value) else other
+    accent = colour(colors.get('barAccent'),'#69a9fe')
+    sixteen = colors.get('terminalPalette')
+    if not (isinstance(sixteen,list) and len(sixteen) == 16 and all(colour(c,None) for c in sixteen)):
+        sixteen = palette.colours(accent)['terminalPalette']
+    light,strong,turn = palette.parse(accent)
+    return colour(colors.get('terminalBackground'),'#000000'),colour(colors.get('fg'),'#e6e6e6'),palette.hex_of(max(light,0.72),strong,turn),sixteen
 
 @functools.cache
 def font():
@@ -117,6 +123,8 @@ def dress(name, colors, ours=None):
 def bare(name):
     """Whether it has no settings of its own."""
     main = files(name)[0]
+    if main.exists() and not os.access(main,os.R_OK):
+        return False
     return not (says(main) or main.is_symlink() or any(says(p) for p in rivals(name)))
 
 def sample(name):
@@ -178,7 +186,10 @@ def recolour(name, colors):
         if name == 'foot':
             repaint(pid,look(colors))
         elif number and catches(pid,number):
-            os.kill(pid,number)
+            try:
+                os.kill(pid,number)
+            except OSError:             # just closed
+                pass
 
 def refresh(colors):
     for name in KNOWN:

@@ -1,6 +1,12 @@
 // Software-decode the small theme preview clips: setting up a hardware decoder
 // stalls the UI for ~130ms every time a clip starts.
 //@ pragma Env QT_FFMPEG_DECODING_HW_DEVICE_TYPES=,
+// Nothing is ever encoded here: without this Qt starts CUDA just to look (~15 MB).
+//@ pragma Env QT_FFMPEG_ENCODING_HW_DEVICE_TYPES=,
+// Shared texture for small pictures; the default is as big as the screen. (These three stay in the bar:
+// Quickshell starts programs with the environment it had itself.)
+//@ pragma Env QSG_ATLAS_WIDTH=1024
+//@ pragma Env QSG_ATLAS_HEIGHT=512
 // Render at the monitor's refresh rate; the default loop ticks animations at 60Hz.
 //@ pragma Env QSG_RENDER_LOOP=threaded
 
@@ -268,11 +274,13 @@ PanelWindow {
         id: micQuery
         command: ["wpctl", "get-volume", "@DEFAULT_AUDIO_SOURCE@"]
         stdout: StdioCollector { onStreamFinished: bar.micMutedPulse = text.includes("MUTED") }
+        property bool again: false      // something changed while it was looking
+        onExited: if (again) { again = false; Qt.callLater(() => micQuery.running = true) }
     }
     Process {
         running: bar.micIndirect
         command: ["pactl", "subscribe"]
-        stdout: SplitParser { onRead: data => { if (data.includes("source")) micQuery.running = true } }
+        stdout: SplitParser { onRead: data => { if (data.includes("source")) { if (micQuery.running) micQuery.again = true; else micQuery.running = true } } }
     }
 
     // Volume keys and other apps get the big readout. A change made on the bar
@@ -356,6 +364,9 @@ PanelWindow {
             sysMenu.close()
             return
         }
+        // from a script: it hangs from the bar, so not in game mode, and not next to an open panel
+        if (gaming || themeBusy || shotOpen) return
+        closePanel()
         trayPopup.close()
         sysMenu.open(logoItem.mapToItem(null, logoItem.width / 2, 0).x)
     }
@@ -394,22 +405,65 @@ PanelWindow {
         n.tracked = true
         forgetNotification(n.id)    // an app replacing its own notification reuses the id
         liveNotifications[n.id] = n
-        n.closed.connect(() => bar.forgetNotification(n.id))
-        notifications.insert(0, {
+        const id = n.id
+        n.closed.connect(() => bar.forgetNotification(id))
+        for (const changed of [n.summaryChanged, n.bodyChanged, n.imageChanged, n.appIconChanged, n.urgencyChanged, n.actionsChanged])
+            changed.connect(() => bar.notificationChanged(id))
+        notifications.insert(0, notificationEntry(n))
+        while (notifications.count > 60) dismissNotification(notifications.get(notifications.count - 1).nid)
+        if (!quiet) popToast(notifications.get(0))
+    }
+    function notificationEntry(n) {
+        // A themed picture that doesn't exist would be drawn as a magenta checker.
+        const themed = n.image.startsWith("image://icon/")
+        const picture = themed ? Quickshell.iconPath(n.image.slice(13), true) : n.image
+        return {
             nid: n.id,
-            summary: n.summary !== "" ? n.summary : n.appName,
-            body: n.body,
-            picture: n.image !== "" ? n.image : Quickshell.iconPath(n.appIcon, true),
+            summary: (n.summary !== "" ? n.summary : n.appName).slice(0, 500),
+            body: safeBody(n.body),
+            picture: picture !== "" ? picture : Quickshell.iconPath(n.appIcon, true),
             critical: n.urgency === NotificationUrgency.Critical,
             time: Date.now(),
             actions: JSON.stringify(n.actions.filter(a => a.identifier !== "default" && a.text !== "").map(a => ({ id: a.identifier, text: a.text })))
-        })
-        while (notifications.count > 60) dismissNotification(notifications.get(notifications.count - 1).nid)
+        }
+    }
+    // The body is shown as markup, and an <img> in it would load any file or URL. Nested or
+    // unclosed ones survive the first replace, so whatever is left of them becomes text.
+    function safeBody(body) {
+        return body.slice(0, 4000).replace(/<\s*img\b[^>]*>/gi, "").replace(/<(?=\s*img)/gi, "&lt;")
+    }
+    property int toastId: 0         // the notification in the toast
+    function popToast(e) {
         // Do not disturb only silences the popup; an open panel is never interrupted.
-        if (quiet || dnd || modalOpen) return
-        toast.show(notifications.get(0).summary, n.body, notifications.get(0).critical, toastOpen && morph > 0.5)
+        if (dnd || modalOpen) return
+        // the same one with new text changes in place
+        toast.show(e.summary, e.body, e.critical, toastOpen && morph > 0.5 && toastId !== e.nid)
+        toastId = e.nid
         showPanel("toast")
-        toastTimer.restart()
+        if (!toast.hovered) toastTimer.restart()
+    }
+    // An app replacing its own notification gets no new one: the one that is here changes, one
+    // property at a time.
+    property var changedNotifications: ({})
+    function notificationChanged(id) {
+        changedNotifications[id] = true
+        Qt.callLater(refreshNotifications)
+    }
+    function refreshNotifications() {
+        const ids = Object.keys(changedNotifications)
+        changedNotifications = {}
+        for (const id of ids) {
+            const n = liveNotifications[id]
+            var at = 0
+            while (at < notifications.count && notifications.get(at).nid !== n?.id) at++
+            if (!n || at === notifications.count) continue
+            if (at > 0) notifications.move(at, 0, 1)
+            notifications.set(0, notificationEntry(n))
+            const entry = notifications.get(0)
+            // a progress bar counting up announces itself once, and doesn't hold its toast open
+            if (n.hints.value === undefined) popToast(entry)
+            else if (toastOpen && toastId === n.id) toast.show(entry.summary, entry.body, entry.critical, false)
+        }
     }
     // A notice from the calendar (a marked day has arrived): it goes into the
     // notification history like any other, and pops a toast unless a panel is open.
@@ -419,10 +473,7 @@ PanelWindow {
         const id = localNotificationId
         notifications.insert(0, { nid: id, summary: summary, body: body, picture: "", critical: false, time: Date.now(), actions: "[]" })
         while (notifications.count > 60) dismissNotification(notifications.get(notifications.count - 1).nid)
-        if (dnd || modalOpen) return
-        toast.show(summary, body, false, toastOpen && morph > 0.5)
-        showPanel("toast")
-        toastTimer.restart()
+        popToast(notifications.get(0))
     }
     function calendarEventDue(key, label) {
         const when = Qt.formatDate(calendarStore.dateFor(key), "ddd d MMM")
@@ -458,11 +509,13 @@ PanelWindow {
         const n = liveNotifications[id]
         const action = n ? n.actions.find(a => a.identifier === identifier) : null
         if (!action) return
+        const stays = n.resident    // it asked to be kept after its buttons are used
         action.invoke()
         centerOpen = false
-        dismissNotification(id)
+        if (!stays) dismissNotification(id)
     }
     function clearNotifications() {
+        clearing.before = Date.now()
         clearing.restart()
     }
 
@@ -474,7 +527,7 @@ PanelWindow {
         bodySupported: true
         bodyMarkupSupported: true
         imageSupported: true
-        onNotification: n => bar.addNotification(n, false)
+        onNotification: n => bar.addNotification(n, n.lastGeneration)
         // Notifications kept across a config reload come back into the history.
         Component.onCompleted: trackedNotifications.values.forEach(n => bar.addNotification(n, true))
     }
@@ -503,17 +556,22 @@ PanelWindow {
         id: toastTimer
         interval: bar.toastTimeout
         running: bar.toastOpen && !toast.hovered
-        onTriggered: bar.toastOpen = false
+        onTriggered: if (!toast.hovered) bar.toastOpen = false
     }
     // Clear all: cards leave one by one, top first.
     Timer {
         id: clearing
+        property double before: 0    // ones that arrive meanwhile stay
         interval: 45
         repeat: true
         triggeredOnStart: true
         onTriggered: {
-            if (notifications.count) bar.dismissNotification(notifications.get(0).nid)
-            else stop()
+            for (var i = 0; i < notifications.count; i++) {
+                if (notifications.get(i).time > before) continue
+                bar.dismissNotification(notifications.get(i).nid)
+                return
+            }
+            stop()
         }
     }
     function toggleLauncher() {
@@ -544,7 +602,12 @@ PanelWindow {
     }
     Timer {
         id: shotDoneTimer
-        onTriggered: bar.shotDoneOpen = false
+        onTriggered: bar.closeShotDone()
+    }
+    // A shot that couldn't be written goes back to the editor, marks and all.
+    function closeShotDone() {
+        if (shotDoneOpen && shotDone.phase === 2) showPanel("shot")
+        else shotDoneOpen = false
     }
     // Nothing is left in the cache: the shot goes once the editor is closed for good
     // (not while it waits behind another panel), a copied PNG once the pill has shown it.
@@ -663,7 +726,10 @@ PanelWindow {
         onTriggered: bar.switcherOpen = false
     }
 
-    MediaState { id: mediaState }
+    MediaState {
+        id: mediaState
+        watched: bar.morph > 0.001 && bar.panel === "media"
+    }
 
     CalendarStore {
         id: calendarStore
@@ -703,7 +769,7 @@ PanelWindow {
     IpcHandler {
         target: "launcher"
         function toggle(): void { bar.toggleLauncher() }
-        function close(): void { bar.closePanel() }
+        function close(): void { bar.launcherOpen = false }
     }
     IpcHandler {
         target: "clipboard"
@@ -782,7 +848,7 @@ PanelWindow {
     IpcHandler {
         target: "notifications"
         function toggle(): void { bar.toggleCenter() }
-        function show(): void { if (!bar.centerOpen) bar.toggleCenter() }
+        function open(): void { if (!bar.centerOpen) bar.toggleCenter() }       // "show" is taken by qs ipc itself
         function hide(): void { bar.centerOpen = false }
         function dnd(): void { bar.setDnd(!bar.dnd) }
         function clear(): void { bar.clearNotifications() }
@@ -815,7 +881,8 @@ PanelWindow {
     HyprlandFocusGrab {
         windows: [bar]
         active: bar.modalOpen && !bar.shotOpen && bar.morph > 0.6 && !grabDelay.running
-        onCleared: bar.closePanel()
+        // while a theme is being applied the panel stays, and has to notice the next click too
+        onCleared: bar.themeBusy ? grabDelay.restart() : bar.closePanel()
     }
 
     property string fontFamily: "JetBrainsMono Nerd Font"
@@ -866,7 +933,7 @@ PanelWindow {
             }
         }
         onStarted: cavaRestart.since = Date.now()
-        onExited: if (wanted) cavaRestart.start()
+        onExited: { bar.audioLevels = []; if (wanted) cavaRestart.start() }
     }
     // Comes back after an audio server restart; waits longer each time if it keeps dying.
     Timer {
@@ -1113,6 +1180,7 @@ PanelWindow {
 
         AppLauncher {
             id: launcher
+            maxWidth: bar.screen ? bar.screen.width - 120 : Infinity     // appsWidth, before the bar has its size
             width: shape.appsWidth
             height: implicitHeight
             anchors.horizontalCenter: parent.horizontalCenter
@@ -1170,7 +1238,7 @@ PanelWindow {
             visible: bar.morph > 0.001 && toastMix.value > 0.001
             enabled: bar.toastOpen
             fontFamily: bar.fontFamily
-            onOpened: bar.showPanel("notifs")
+            onOpened: { bar.showPanel("notifs"); center.showTab(0) }
             onClosed: bar.toastOpen = false
         }
 
@@ -1295,7 +1363,7 @@ PanelWindow {
             visible: bar.morph > 0.001 && shotDoneMix.value > 0.001
             enabled: bar.shotDoneOpen
             fontFamily: bar.fontFamily
-            onClicked: bar.shotDoneOpen = false
+            onClicked: bar.closeShotDone()
         }
 
         // Status bar contents, kept at full width and dissolved as the shape closes in

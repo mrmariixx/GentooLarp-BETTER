@@ -21,7 +21,7 @@ QtObject {
     })
     property string broken: ""           // a chosen picture that wouldn't load
     readonly property string picture: ShellConfig.logo !== "" && ShellConfig.logo !== broken ? "file://" + ShellConfig.logo : (pictures[name] ?? "")
-    readonly property string portrait: picture !== "" && picture === pictures[name] ? (portraits[name] ?? picture) : picture
+    readonly property string portrait: picture !== "" && picture === String(pictures[name]) ? (portraits[name] ?? picture) : picture
     // A derivative without its own glyph borrows its parent's.
     readonly property string glyph: String.fromCodePoint(glyphs[name] ?? glyphs[like.find(l => glyphs[l])] ?? 0xF31A)
 

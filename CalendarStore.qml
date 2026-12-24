@@ -32,8 +32,11 @@ Scope {
         const n = marks[key]
         return n === undefined ? "" : n
     }
+    function valid(key) {
+        return /^\d{4}-\d{2}-\d{2}$/.test(key) && keyFor(dateFor(key)) === key
+    }
     function add(key) {
-        if (has(key)) return
+        if (has(key) || !valid(key)) return
         const m = Object.assign({}, marks)
         m[key] = ""
         marks = m
@@ -128,10 +131,14 @@ Scope {
         onLoaded: {
             try {
                 const data = JSON.parse(text() || "{}")
-                store.marks = data.marks && typeof data.marks === "object" ? data.marks : ({})
+                const marks = {}
+                for (const k in data.marks) if (store.valid(k)) marks[k] = String(data.marks[k] ?? "")
+                store.marks = marks
                 store.notified = data.notified && typeof data.notified === "object" ? data.notified : ({})
             } catch (e) {
+                // The next mark overwrites the file, so keep what was in it.
                 console.warn("calendar store:", e.message)
+                Quickshell.execDetached(["cp", "--", store.filePath, store.filePath + ".broken"])
             }
             store.ready = true
             store.rebuild()

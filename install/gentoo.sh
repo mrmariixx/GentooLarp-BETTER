@@ -18,10 +18,14 @@ conf() {
 	fi
 }
 
+# the last line of a file may not have ended
+end_line() { [ -z "$(tail -c 1 "$1" 2>/dev/null)" ] || echo >>"$1"; }
+
 # conf FILE lines on stdin: the ones that aren't there yet
 remember() {
 	file=$(conf "$1")
 	touch "$file"
+	end_line "$file"
 	while read -r line; do
 		[ -z "$line" ] || grep -qsxF -- "$line" "$file" || echo "$line" >>"$file"
 	done
@@ -31,14 +35,22 @@ remember() {
 provided() {
 	file=/etc/portage/profile/package.provided
 	[ ! -d "$file" ] || file=$file/gentoolarp-shell
+	end_line "$file"
 	echo "$1" >>"$file"
 }
 
 add_overlay() {
 	[ -d "/var/db/repos/$1/profiles" ] && return
 	if [ -z "$(portageq get_repo_path / "$1" 2>/dev/null)" ]; then
-		mkdir -p /etc/portage/repos.conf
-		cat >"/etc/portage/repos.conf/$1.conf" <<-EOF
+		repos=/etc/portage/repos.conf
+		if [ -f "$repos" ]; then
+			end_line "$repos"
+		else
+			mkdir -p "$repos"
+			repos=$repos/$1.conf
+			rm -f "$repos"
+		fi
+		grep -qsF "[$1]" "$repos" || cat >>"$repos" <<-EOF
 			[$1]
 			location = /var/db/repos/$1
 			sync-type = git
@@ -84,7 +96,11 @@ others_from_guru="gui-apps/quickshell app-misc/cliphist gui-apps/wtype media-fon
 install_packages() {
 	if [ ! -d /var/db/repos/gentoo/profiles ] || [ -z "$(find /var/db/repos/gentoo/metadata/timestamp.chk -mtime -7 2>/dev/null)" ]; then
 		say "Updating Gentoo's package list"
-		emerge-webrsync >>"$log" 2>&1 || fail "Couldn't download Gentoo's package list"
+		# which refuses to touch one that comes with git
+		case $(portageq repos_config / 2>/dev/null | sed -n '/^\[gentoo\]/,/^$/s/^sync-type = //p') in
+		'' | rsync | webrsync) emerge-webrsync >>"$log" 2>&1 ;;
+		*) emaint sync -r gentoo >>"$log" 2>&1 ;;
+		esac || fail "Couldn't download Gentoo's package list"
 	fi
 	parallel=$(((jobs + 3) / 4))
 	# unless Portage was told already: not more at once than there is memory for
@@ -110,7 +126,7 @@ install_packages() {
 	if ! portageq envvar USE | tr ' ' '\n' | grep -qx wayland; then
 		flags=$(sed -n 's/^USE="\(.*\)"$/\1/p' "$desktop/make.defaults")
 		grep -hvE '^[[:space:]]*(#|$)' "$desktop/package.use" | remember package.use
-		[ ! -d /run/systemd/system ] || flags=$(echo "$flags" | sed 's/elogind//')
+		! uses_systemd || flags=$(echo "$flags" | sed 's/elogind//')
 		echo "*/* $flags wayland" | remember package.use
 	fi
 	remember package.use <<-EOF
@@ -131,7 +147,7 @@ install_packages() {
 	mkdir -p /etc/portage/profile
 	grep -rqs "^virtual/notification-daemon" /etc/portage/profile/package.provided ||
 		[ -n "$(portageq match / virtual/notification-daemon)" ] || provided virtual/notification-daemon-0
-	[ -d /run/systemd/system ] || remember package.use <<-EOF
+	uses_systemd || remember package.use <<-EOF
 		media-video/pipewire elogind
 		sys-auth/polkit elogind
 		sys-apps/dbus elogind
@@ -145,7 +161,7 @@ install_packages() {
 	# playing videos on the graphics card
 	case " $gpus " in *" amd "*) echo "media-libs/mesa vaapi" | remember package.use ;; esac
 	case " $gpus " in *" intel "*) packages="$packages media-libs/libva-intel-media-driver" ;; esac
-	[ -d /run/systemd/system ] || packages="$packages sys-auth/elogind"
+	uses_systemd || packages="$packages sys-auth/elogind"
 
 	say "Working out what to install"
 	# Portage says which USE flags and testing keywords are missing. Accept exactly those, in our own
@@ -191,16 +207,20 @@ install_packages() {
 			fail "A package didn't install. Run this again to carry on from there"
 		}
 	done
-	again=$(marked)
+	# also what an earlier run was at when it stopped
+	later=/var/lib/gentoolarp-shell/again
+	again=$({ marked; cat "$later" 2>/dev/null; } | sort -u)
 	if [ -n "$again" ]; then
 		say "Building $(echo $again) in full"
-		lines=$(grep -shF "$mark" "$(conf package.use)")
+		lines=$(grep -shF "$mark" "$(conf package.use)") || true
+		echo "$again" >"$later"
 		unmark
 		# shellcheck disable=SC2086
 		run_emerge --selective=n --oneshot $again >>"$log" 2>&1 || {
 			echo "$lines" | remember package.use
 			fail "Couldn't build $(echo $again) again. Run this again to carry on from there"
 		}
+		rm -f "$later"
 	fi
 }
 

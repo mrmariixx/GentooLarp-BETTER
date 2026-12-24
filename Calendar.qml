@@ -58,9 +58,9 @@ Item {
     function dateKey(d) { return Qt.formatDate(d, "yyyy-MM-dd") }
     function isToday(d) { return dayKey(d) === todayKey }
     function weekdayName(index) {
-        // firstDayOfWeek is 0 = Sunday; dayName() wants 1 = Monday … 7 = Sunday.
         const jsDay = (firstDay + index) % 7
-        return Qt.locale().dayName(((jsDay + 6) % 7) + 1, Locale.ShortFormat)
+        // In English like the month above it; 4 January 2026 was a Sunday.
+        return Qt.formatDate(new Date(2026, 0, 4 + jsDay), "ddd")
     }
     function dateFromKey(key) {
         const p = key.split("-")
@@ -166,6 +166,11 @@ Item {
 
     Keys.onPressed: event => {
         event.accepted = true
+        // The note passes on arrows at its ends; they must not leave the month and lose what was typed.
+        if (noteField.activeFocus && noteField.text !== (store ? store.note(selectedKey) : "")) {
+            event.accepted = [Qt.Key_Left, Qt.Key_Right, Qt.Key_Up, Qt.Key_Down].includes(event.key)
+            return
+        }
         switch (event.key) {
         case Qt.Key_Escape: calendar.dismissed(); break
         case Qt.Key_Left: calendar.shiftMonth(-1); break

@@ -30,6 +30,17 @@ Scope {
         tallyQuery.running = true
     }
 
+    // A PAM module that never answers (a server that is gone) must not leave the pill
+    // rippling with the keyboard dead.
+    Timer {
+        interval: 120000
+        running: root.checking
+        onTriggered: {
+            pam.abort()
+            root.reject()
+        }
+    }
+
     // ---- Lockout notice. The login stack runs pam_faillock: after `deny` wrong
     // passwords the account is refused for `unlockTime` seconds, right password
     // or not. Read its settings and tally to say so and count down.

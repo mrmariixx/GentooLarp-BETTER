@@ -92,8 +92,9 @@ choose_options() {
 		done
 		echo "x11-dri/mesa llvm VIDEO_DRIVERS: $drivers"
 		case " $gpus " in *" amd "* | *" nvidia "*) echo "x11-dri/mesa vaapi" ;; esac
-	} >"$options"
-	chmod 644 "$options"
+	} >"$options.new"
+	chmod 644 "$options.new"
+	mv "$options.new" "$options"
 }
 
 install_packages() {
@@ -107,8 +108,11 @@ install_packages() {
 	has sys-apps/systemd || packages="$packages sys-auth/elogind"
 	for g in $gpus; do
 		case $g in
-		amd | intel) has firmware/linux-firmware || [ -d "/lib/firmware/${g}gpu" ] || packages="$packages firmware/linux-firmware" ;;
+		amd) folder=amdgpu ;;
+		intel) folder=i915 ;;
+		*) continue ;;
 		esac
+		has firmware/linux-firmware || [ -d "/lib/firmware/$folder" ] || packages="$packages firmware/linux-firmware"
 	done
 	case " $gpus " in *" intel "*) packages="$packages x11-drivers/intel-media-driver" ;; esac
 	say "Working out what to install. Exherbo builds everything from source: on a small laptop that takes most of a day"

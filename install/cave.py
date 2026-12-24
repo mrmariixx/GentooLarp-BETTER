@@ -32,7 +32,7 @@ HOOK = "/etc/paludis/hooks/fetch_post/gentoolarp-shell.bash"
 REPACK = r"""
 for f in /var/cache/paludis/distfiles/*.tar.bz2; do
     [[ -f ${f} && $(od -An -tx1 -N2 "${f}" | tr -d ' ') == 1f8b ]] || continue
-    if gzip -dc <"${f}" | bzip2 >"${f}.repack"; then
+    if (set -o pipefail; gzip -dc <"${f}" | bzip2 >"${f}.repack"); then
         chown --reference="${f}" "${f}.repack"
         chmod --reference="${f}" "${f}.repack"
         mv "${f}.repack" "${f}"
@@ -77,9 +77,10 @@ def read(path):
 
 def write(path, text):
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w", encoding="utf-8") as f:
+    with open(path + ".new", "w", encoding="utf-8") as f:
         f.write(text)
-    os.chmod(path, 0o644)       # Paludis reads it as another user
+    os.chmod(path + ".new", 0o644)      # Paludis reads it as another user
+    os.replace(path + ".new", path)
 
 
 def installed(package):

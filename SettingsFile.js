@@ -14,11 +14,11 @@ function nest(flat) {
     return root
 }
 // hyprctl spells it tap-to-click, the Lua config tap_to_click
-function luaKey(k) { k = k.replace(/-/g, "_"); return /^[A-Za-z_][A-Za-z0-9_]*$/.test(k) ? k : '["' + k + '"]' }
+function luaKey(k) { k = k.replace(/-/g, "_"); return /^[A-Za-z_][A-Za-z0-9_]*$/.test(k) ? k : "[" + luaVal(k) + "]" }
 function luaVal(v) {
     if (typeof v === "boolean") return v ? "true" : "false"
     if (typeof v === "number") return String(v)
-    return '"' + String(v).replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/\n/g, "\\n") + '"'
+    return '"' + String(v).replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/\n/g, "\\n").replace(/\r/g, "\\r").replace(/\0/g, "") + '"'
 }
 function luaTable(o, ind) {
     const inner = ind + "\t"
@@ -27,6 +27,31 @@ function luaTable(o, ind) {
     return rows.length ? "{\n" + rows.join("\n") + "\n" + ind + "}" : "{}"
 }
 function confVal(v) { return typeof v === "boolean" ? (v ? "true" : "false") : String(v) }
+
+// shell-settings.json as it was read: whatever isn't what it should be is left out
+function clean(d) {
+    const table = v => v && typeof v === "object" && !Array.isArray(v) ? v : {}
+    const list = v => Array.isArray(v) ? v : []
+    const options = o => {
+        const out = {}
+        for (const k of Object.keys(table(o))) if (k.includes(".") && ["boolean", "number", "string"].includes(typeof o[k])) out[k] = o[k]
+        return out
+    }
+    d = table(d)
+    const kb = table(d.keybinds), moves = {}
+    for (const k of Object.keys(table(kb.moves))) if (typeof kb.moves[k] === "string" && kb.moves[k]) moves[k] = kb.moves[k]
+    return {
+        // the first version stored the overrides flat
+        overrides: options(d.overrides ?? d),
+        original: options(d.original),
+        keybinds: {
+            moves: moves,
+            disabled: list(kb.disabled).filter(k => typeof k === "string" && k),
+            custom: list(kb.custom).filter(c => c && typeof c.keys === "string" && typeof c.command === "string")
+                .map(c => Object.assign({}, c, { label: typeof c.label === "string" ? c.label : c.command }))
+        }
+    }
+}
 
 function luaFile(data) {
     const kb = data.keybinds ?? {}
@@ -38,9 +63,10 @@ function luaFile(data) {
     if (Object.keys(moves).length || disabled.length || custom.length) {
         // the helpers come from shell-settings-pre.lua, loaded at the top of hyprland.lua
         s += "\n-- Keybinds\nif shell_apply_moves then\n"
+        // first: these are the config's own keys, and another shortcut may have moved onto them
+        if (disabled.length) s += "\tshell_disable({ " + disabled.map(luaVal).join(", ") + " })\n"
         const from = Object.keys(moves)
         if (from.length) s += "\tshell_apply_moves({\n" + from.map(k => "\t\t{ " + luaVal(k) + ", " + luaVal(moves[k]) + " },").join("\n") + "\n\t})\n"
-        if (disabled.length) s += "\tshell_disable({ " + disabled.map(luaVal).join(", ") + " })\n"
         for (const c of custom) s += "\tshell_add(" + luaVal(c.keys) + ", " + luaVal(c.command) + ", " + luaVal(c.label) + ")\n"
         s += "end\n"
     }
@@ -58,15 +84,14 @@ function normKeys(keys) {
     const order = ["SUPER", "CTRL", "ALT", "SHIFT"]
     const alias = { SUPER: "SUPER", WIN: "SUPER", LOGO: "SUPER", MOD4: "SUPER", META: "SUPER",
                     CTRL: "CTRL", CONTROL: "CTRL", ALT: "ALT", MOD1: "ALT", SHIFT: "SHIFT" }
-    const mods = {}
-    let key = ""
+    const mods = {}, held = []
     for (let part of String(keys).split("+")) {
         part = part.trim()
         const m = alias[part.toUpperCase()]
         if (m) mods[m] = true
-        else if (part) key = part
+        else if (part) held.push(part)
     }
-    return order.filter(m => mods[m]).concat([key]).join(" + ")
+    return order.filter(m => mods[m]).concat([held.join(" + ")]).join(" + ")
 }
 function prettyKeys(keys) {
     const names = { SUPER: "Super", CTRL: "Ctrl", ALT: "Alt", SHIFT: "Shift",

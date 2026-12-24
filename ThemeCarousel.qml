@@ -33,26 +33,36 @@ Item {
         return distance <= 1 ? distance * firstGap : firstGap + (distance - 1) * restGap
     }
 
-    // One player is shared by every card and kept for the bar's lifetime:
-    // creating or destroying one stalls the UI for over 100ms, which would land
-    // right in the middle of a roll.
-    readonly property MediaPlayer player: MediaPlayer { loops: MediaPlayer.Infinite }
+    // One player is shared by every card. The first clip brings it up; the clip is let go
+    // (decoder, frames) once the strip has been closed for a while.
+    property MediaPlayer player: null
+    Component { id: playerMaker; MediaPlayer { loops: MediaPlayer.Infinite } }
     property int playingIndex: -1
 
-    function play(index, output) {
+    // `card` is the Loader the clip shows in
+    function play(index, card) {
+        if (player === null) player = playerMaker.createObject(carousel)
         if (playingIndex !== index) {
             player.stop()
             player.source = themes[index].video
-            player.videoOutput = output
+            player.videoOutput = card.item
             playingIndex = index
         }
         player.play()
     }
-    onVisibleChanged: if (!visible) player.pause()
-    onThemesChanged: {
-        player.stop()
+    function letGo() {
         playingIndex = -1
+        if (player === null) return
+        player.stop()
+        player.source = ""
+        player.videoOutput = null
     }
+    onVisibleChanged: {
+        if (!visible && player !== null) player.pause()
+        release.running = !visible && playingIndex >= 0
+    }
+    Timer { id: release; interval: 10000; onTriggered: carousel.letGo() }
+    onThemesChanged: letGo()
 
     implicitWidth: 2 * place(reach) + cardWidth * (reach > 0 ? sideScale : 1)
     implicitHeight: cardHeight
@@ -90,7 +100,7 @@ Item {
                 interval: 180
                 running: card.chosen && card.nearness > 0.995 && carousel.reveal > 0.98
                          && carousel.visible && !!card.modelData.video && !card.playing
-                onTriggered: carousel.play(card.index, screen.item)
+                onTriggered: carousel.play(card.index, screen)
             }
             // The theme's own colour, with dark ones lifted so they read against the tinted panel.
             readonly property color base: modelData.colors.barAccent ?? "#ffffff"

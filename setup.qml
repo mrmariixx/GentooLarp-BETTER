@@ -1,3 +1,5 @@
+// Nothing is ever encoded here: without this Qt starts the hardware encoders just to look
+//@ pragma Env QT_FFMPEG_ENCODING_HW_DEVICE_TYPES=,
 //@ pragma Env QSG_RENDER_LOOP=threaded
 //@ pragma Env QT_IM_MODULE=none
 //@ pragma AppId gentoolarp-setup-demo
@@ -143,7 +145,7 @@ ShellRoot {
             // keyboard and pointer
             kb: layouts.slice(0, 4).map((l, n) => ({ layout: l, variant: variants[n] ?? "" })),
             caps: opts.find(x => /^caps:|^ctrl:nocaps/.test(x)) ?? "",
-            kbSwitch: opts.find(x => x.startsWith("grp:")) ?? "grp:alt_shift_toggle",
+            kbSwitch: opts.find(x => x.startsWith("grp:")) ?? (layouts.length > 1 && !fresh ? "" : "grp:alt_shift_toggle"),
             kbOther: opts.filter(x => !/^caps:|^ctrl:nocaps|^grp:/.test(x)),
             sensitivity: o["input.sensitivity"] ?? 0,
             accel: o["input.accel_profile"] ?? "",
@@ -284,7 +286,9 @@ ShellRoot {
 
     // ---- keyboard layout, live ----------------------------------------------------------------
     function kbOptions() {
-        return c.kbOther.concat(c.caps ? [c.caps] : [], c.kb.length > 1 ? [c.kbSwitch] : []).join(",")
+        const all = c.kbOther.concat(c.caps ? [c.caps] : [], c.kb.length > 1 && c.kbSwitch ? [c.kbSwitch] : [])
+        const now = String(info.options["input.kb_options"] ?? "")      // in another order they are the same
+        return now.split(",").filter(x => x).sort().join() === all.slice().sort().join() ? now : all.join(",")
     }
     function kbVariants() { return c.kb.some(k => k.variant) ? c.kb.map(k => k.variant).join(",") : "" }
     function toggleLayout(layout, variant) {
@@ -344,7 +348,7 @@ ShellRoot {
             else if (m.cm !== "srgb") out.cm = m.cm
             x += logical(m, want.scale)
             return out
-        })
+        }).concat((Array.isArray(info.setup.monitors) ? info.setup.monitors : []).filter(o => !list.some(m => m.name === o.output)))     // not plugged in now
     }
 
     // ---- showing it on the desktop ------------------------------------------------------------------
@@ -431,7 +435,7 @@ ShellRoot {
                 app.run(["hyprctl", "dispatch", 'hl.dsp.window.float({ action = "disable", window = "address:0x' + e.data.split(",")[0] + '" })'])
             if (e.name !== "configreloaded" || !app.ready || app.leaving) return
             // the config is back to what the file says: show the choices again
-            app.dress()
+            if (!applier.running) app.dress()       // it would empty the list of errors setup.py looks at
             app.tried = ({})
             app.triedMotion = ""
             app.triedBorders = ""
@@ -466,20 +470,22 @@ ShellRoot {
         property string wearing: ""
         property bool kept: false
         command: ["python3", Quickshell.shellPath("theme-picker/themes.py"), "apply", wearing]
-        onExited: { app.themeShown = wearing; if (!app.leaving) app.showTheme() }
+        onExited: { app.themeShown = wearing; if (!app.leaving) app.showTheme(); else if (app.outcome !== "done") app.themeBack() }
     }
     function themeBack() {
-        if (themeShown === themeNow && !themer.running) return
+        if (themeShown === themeNow || themer.running) return        // it comes back here when it is through
         const before = Quickshell.shellPath("colors.json.before-setup"), colors = Quickshell.shellPath("colors.json")
         run(themeNow ? ["python3", Quickshell.shellPath("theme-picker/themes.py"), "apply", themeNow] : ["sh", "-c", 'mv -f "$1" "$2"', "sh", before, colors])
     }
     // applied: what is on the screen is now what is saved
-    function settled() {
+    function applied() {
         tried = ({})
         triedMotion = ""
         triedBorders = ""
-        themeNow = c.theme
-        themeShown = c.theme
+        if (steps.theme?.state !== "fail") {
+            themeNow = c.theme
+            themeShown = c.theme
+        }
         run(["rm", "-f", Quickshell.shellPath("colors.json.before-setup")])
         showBar(true)
     }
@@ -653,15 +659,16 @@ ShellRoot {
                 try { m = JSON.parse(line) } catch (e) { return }
                 if (m.step === "end") { app.relogin = m.note === "relogin"; app.outcome = m.state; return }
                 const next = Object.assign({}, app.steps)
-                next[m.step] = { state: m.state, note: m.note }
+                next[m.step === "install" ? "canvas" : m.step] = { state: m.state, note: m.note }       // only the canvas needs any here
                 app.steps = next
             }
         }
         stderr: StdioCollector { onStreamFinished: if (text) console.warn("setup.py:", text) }
         onExited: {
             stdinEnabled = true
+            app.dress()
             if (app.outcome === "") app.outcome = "fail"
-            if (app.outcome === "done") app.settled()
+            if (app.outcome === "done") app.applied()
         }
     }
 
@@ -793,10 +800,10 @@ ShellRoot {
     }
     // Qt.quit() does nothing in Quickshell
     // out of sight, but not gone before what it is installing is
-    Timer { id: quitter; interval: 900; repeat: true; onTriggered: if (!getter.running) goodbye.running = true }
+    Timer { id: quitter; interval: 900; repeat: true; onTriggered: if (!getter.running && !themer.running) goodbye.running = true }
     Process { id: goodbye; command: ["sh", "-c", "kill -TERM $PPID"] }
 
-    function run(command) { Quickshell.execDetached(command) }
+    function run(command) { Quickshell.execDetached({ command: command, environment: ShellConfig.appEnv }) }
     property string message: ""
     function say(text) { message = text; messageTimer.restart() }
     Timer { id: messageTimer; interval: 2600; onTriggered: app.message = "" }
@@ -857,7 +864,7 @@ ShellRoot {
     Component.onDestruction: showBar(true)
     readonly property bool covering: step === "welcome" || step === "apply"
     readonly property bool docked: ready && !covering && !leaving
-    readonly property bool asking: steps.permissions?.state === "busy" && outcome === "" || Object.values(fetching).some(f => f.busy && f.note === "Waiting for your password")   // the password prompt needs the keyboard
+    readonly property bool asking: outcome === "" && (steps.permissions?.state === "busy" || steps.canvas?.note === "Waiting for your password") || Object.values(fetching).some(f => f.busy && f.note === "Waiting for your password")   // the password prompt needs the keyboard
     function calm() { hintOff(); if (covering) coverRest.forceActiveFocus(); else sideRest.forceActiveFocus() }
     function pressed(e, page) {
         e.accepted = true
@@ -1090,6 +1097,7 @@ ShellRoot {
                 Component.onCompleted: turn(1)
             }
             Text {
+                textFormat: Text.PlainText
                 anchors.centerIn: parent
                 visible: app.fault !== ""
                 text: app.fault
@@ -1647,6 +1655,7 @@ ShellRoot {
                             spacing: 3
                             Text { text: themePageItem.couldYin ? "yin is much lighter" : "yin, by " + (themePageItem.yin.author ?? ""); font.family: pal.font; font.pixelSize: 15; font.weight: Font.DemiBold; color: pal.text }
                             Text {
+                                textFormat: Text.PlainText
                                 readonly property bool link: !themePageItem.couldYin && !themePageItem.get && !!themePageItem.yin.fixable && !themePageItem.yin.why
                                 width: parent.width
                                 wrapMode: Text.Wrap
@@ -1862,7 +1871,7 @@ options: (app.fresh ? [] : [["keep", "As they are"]]).concat([["springy", "Bounc
                         width: parent.width
                         height: 40
                         Note { anchors.verticalCenter: parent.verticalCenter; visible: !cv.fixable || !!page.get?.failed; text: page.get?.failed ? page.get.note : "Needs " + cv.missing.join(", ") }
-                        Text { x: 2; anchors.verticalCenter: parent.verticalCenter; visible: !!page.get?.busy; text: page.get?.note || "Starting"; font.family: pal.font; font.pixelSize: 14; color: pal.dim }
+                        Text { textFormat: Text.PlainText; x: 2; anchors.verticalCenter: parent.verticalCenter; visible: !!page.get?.busy; text: page.get?.note || "Starting"; font.family: pal.font; font.pixelSize: 14; color: pal.dim }
                     }
                 }
                 Item {
@@ -2538,11 +2547,12 @@ options: (app.fresh ? [] : [["keep", "As they are"]]).concat([["springy", "Bounc
                                 color: job.st.state === "fail" ? pal.bad : job.st.state === "skip" ? pal.warn : job.st.state === "" ? pal.faint : pal.accent
                             }
                             Text { x: 38; anchors.verticalCenter: parent.verticalCenter; text: job.modelData[1]; font.family: pal.font; font.pixelSize: 15; color: job.st.state === "" ? pal.faint : pal.text }
-                            Text { anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; width: Math.min(implicitWidth, 260); elide: Text.ElideRight; text: job.modelData[0] === "settings" && failed ? "" : job.st.note; font.family: pal.font; font.pixelSize: 13; color: pal.dim }
+                            Text { textFormat: Text.PlainText; anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; width: Math.min(implicitWidth, 260); elide: Text.ElideRight; text: job.modelData[0] === "settings" && failed ? "" : job.st.note; font.family: pal.font; font.pixelSize: 13; color: pal.dim }
                         }
                     }
                 }
                 Text {
+                    textFormat: Text.PlainText
                     anchors.horizontalCenter: parent.horizontalCenter
                     visible: failed
                     width: 560
@@ -2566,7 +2576,7 @@ options: (app.fresh ? [] : [["keep", "As they are"]]).concat([["springy", "Bounc
                         id: tips
                         spacing: 12
                         Repeater {
-                            model: app.handmade || app.c.theme === undefined ? [] : ["launcher", "themes", "canvas", "notifications", "lock"].map(id => app.actions.find(a => a.id === id)).filter(a => a && app.keysOf(a)).slice(0, 4)
+                            model: app.handmade || app.c.theme === undefined ? [] : ["launcher", "themes", "canvas", "notifications", "lock"].map(id => app.actions.find(a => a.id === id)).filter(a => a && app.keysOf(a) && !(a.id === "canvas" && app.steps.canvas?.state === "fail")).slice(0, 4)
                             Rectangle {
                                 id: tipc
                                 required property var modelData
@@ -3045,7 +3055,7 @@ options: (app.fresh ? [] : [["keep", "As they are"]]).concat([["springy", "Bounc
                     MouseArea { id: chipM; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: ap.picked(chip.modelData[0]) }
                 }
             }
-            Text { visible: !!ap.get && (ap.get.busy || ap.get.failed); width: Math.min(implicitWidth, ap.width); wrapMode: Text.Wrap; height: Math.max(42, implicitHeight); verticalAlignment: Text.AlignVCenter; text: ap.get?.note || "Starting"; font.family: pal.font; font.pixelSize: 14; color: ap.get?.failed ? pal.warn : pal.dim }
+            Text { textFormat: Text.PlainText; visible: !!ap.get && (ap.get.busy || ap.get.failed); width: Math.min(implicitWidth, ap.width); wrapMode: Text.Wrap; height: Math.max(42, implicitHeight); verticalAlignment: Text.AlignVCenter; text: ap.get?.note || "Starting"; font.family: pal.font; font.pixelSize: 14; color: ap.get?.failed ? pal.warn : pal.dim }
             Text { visible: ap.list.length === 0 && !ap.value && ap.offers.length === 0; height: 42; verticalAlignment: Text.AlignVCenter; text: "None installed"; font.family: pal.font; font.pixelSize: 14; color: pal.faint }
         }
         // the menu and the warning share this place, and turn into each other
@@ -3138,7 +3148,8 @@ options: (app.fresh ? [] : [["keep", "As they are"]]).concat([["springy", "Bounc
                             property bool open: false
                             property string text: ""
                             property string about: ""
-                            onOpenChanged: if (open && !reader.running && (!text || about !== ap.held[0])) { text = ""; about = ap.held[0]; reader.running = true }
+                            onOpenChanged: load()
+                            function load() { if (open && !reader.running && (!text || about !== ap.held[0])) { text = ""; about = ap.held[0]; reader.running = true } }
                             width: parent.width
                             visible: height > 0.5
                             height: 250 * Math.max(0, unfold.value)
@@ -3150,8 +3161,8 @@ options: (app.fresh ? [] : [["keep", "As they are"]]).concat([["springy", "Bounc
                             Process {
                                 id: reader
                                 command: ["python3", Quickshell.shellPath("setup.py"), "terms", terms.about]
-                                stdout: StdioCollector { onStreamFinished: if (text) { termsRoll.contentY = 0; terms.text = text.trim() } }
-                                onExited: code => { if (code !== 0) { terms.text = "Couldn't load it. It is at " + ask.why[2]; terms.about = "" } }
+                                stdout: StdioCollector { onStreamFinished: if (text && terms.about === ap.held[0]) { termsRoll.contentY = 0; terms.text = text.trim() } }
+                                onExited: code => { if (terms.about !== ap.held[0]) { terms.text = ""; terms.load() } else if (code !== 0) { terms.text = "Couldn't load it. It is at " + ask.why[2]; terms.about = "" } }
                             }
                             Flickable {
                                 id: termsRoll

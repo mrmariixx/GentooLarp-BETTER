@@ -10,6 +10,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import select
 import signal
 import socket
 import subprocess
@@ -80,17 +81,26 @@ def here(names):
     return found
 
 def end(pids):
+    """By handle: a number can belong to another program by the time of the second signal."""
+    handles = []
     for pid in pids:
         try:
-            os.kill(pid,signal.SIGTERM)
+            handles.append(os.pidfd_open(pid))
         except OSError:
             pass
-    def gone(pid):
-        return read(f'/proc/{pid}/stat','x) Z').rsplit(')',1)[1].split()[0] == 'Z'
-    if not wait(lambda: all(map(gone,pids)),3):
-        for pid in pids:
-            if not gone(pid):
-                os.kill(pid,signal.SIGKILL)
+    def tell(number):
+        for handle in handles:
+            try:
+                signal.pidfd_send_signal(handle,number)
+            except OSError:
+                pass
+    def gone():
+        return len(select.select(handles,[],[],0)[0]) == len(handles)
+    tell(signal.SIGTERM)
+    if not wait(gone,3):
+        tell(signal.SIGKILL)
+    for handle in handles:
+        os.close(handle)
 
 # ---- the shell's own ------------------------------------------------------------------------
 
@@ -100,13 +110,41 @@ def screen(*call):
 def shell_runs():
     return screen('ready') is not None
 
+def on_cores(pids, cores):
+    for pid in pids:
+        try:
+            os.sched_setaffinity(int(pid),cores)
+        except (OSError, ValueError, TypeError):
+            pass
+
+@contextmanager
+def few_threads():
+    """FFmpeg opens a video with a thread for every core it may run on, and each keeps frames and
+    tables of its own (~10 MB at 1440p, more with a graphics card's decoder). It sees four while
+    it opens one; afterwards the player may run anywhere again."""
+    cores = os.sched_getaffinity(0)
+    few = set(sorted(cores)[:4])
+    pid = screen('pid')
+    on_cores([pid],few)
+    on_cores([0],few)               # a player that is started now inherits it
+    try:
+        yield
+    finally:
+        on_cores([0],cores)
+        pid = screen('pid')
+        if pid:
+            on_cores([t.name for t in Path(f'/proc/{pid}/task').glob('*')],cores)
+
 def shell_show(paper):
-    if shell_runs():
-        screen('open',str(paper))
-    else:
-        spawn('qs','-n','-d','-p',str(SHELL/'wallpaper.qml'))
-    if not wait(lambda: screen('ready') == 'true',6):
-        raise RuntimeError("The wallpaper didn't load")
+    with few_threads():
+        if shell_runs():
+            screen('open',str(paper))
+        else:
+            # one heap for all threads, which gives back what it doesn't use (Quickshell is built with jemalloc)
+            spawn('qs','-n','-d','-p',str(SHELL/'wallpaper.qml'),
+                  env={'MALLOC_CONF':'narenas:1,background_thread:true,dirty_decay_ms:1000,muzzy_decay_ms:0',**os.environ})
+        if not wait(lambda: screen('ready') == 'true',6):
+            raise RuntimeError("The wallpaper didn't load")
 
 def shell_stop():
     if screen('quit') is not None:
@@ -156,7 +194,7 @@ def yin_plays(paper):
         return paper
     folder = CACHE/'converted'
     folder.mkdir(parents=True,exist_ok=True)
-    copy = folder/(hashlib.sha256(f'{paper}:{paper.stat().st_mtime_ns}'.encode()).hexdigest()[:24] + '.mp4')
+    copy = folder/(hashlib.sha256(os.fsencode(f'{paper}:{paper.stat().st_mtime_ns}')).hexdigest()[:24] + '.mp4')
     part = copy.with_suffix('.part.mp4')
     for encoder in ([],) if copy.exists() else (['libx264','-preset','veryfast','-crf','18'],['h264_nvenc','-cq','20'],['libopenh264','-b:v','20M']):
         if encoder and quiet('ffmpeg','-nostdin','-loglevel','error','-y','-i',str(paper),'-an','-vf',

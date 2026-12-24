@@ -57,26 +57,29 @@ put_in_home() {
 	target=$config/quickshell
 	mkdir -p "$config"
 	if [ "$(readlink -f "$target")" != "$here" ] && ! same "$here" "$target"; then
-		old=
+		# whole or not at all, also when this is stopped halfway
+		new=$target.gentoolarp-new
+		rm -rf "$new"
+		# as a clone it can be updated from Settings > Admin
+		if [ -d "$here/.git" ]; then
+			cp -R "$here" "$new"
+		elif ! GIT_TERMINAL_PROMPT=0 git clone --quiet "$url.git" "$new" 2>/dev/null; then
+			rm -rf "$new"
+			cp -R "$here" "$new"
+		fi
+		# an earlier version of this shell: its settings stay
+		if [ -f "$target/.gentoolarp-shell-release" ]; then
+			for f in config.json colors.json; do
+				[ ! -f "$target/$f" ] || cp "$target/$f" "$new/$f"
+			done
+		fi
 		if [ -e "$target" ] || [ -L "$target" ]; then
 			old=$target.before-$(date +%Y%m%d-%H%M%S)
 			[ ! -e "$old" ] || old=$old-$$
 			mv "$target" "$old"
 			say "Your earlier $target is now $old"
 		fi
-		# as a clone it can be updated from Settings > Admin
-		if [ -d "$here/.git" ]; then
-			cp -R "$here" "$target"
-		elif ! GIT_TERMINAL_PROMPT=0 git clone --quiet "$url.git" "$target" 2>/dev/null; then
-			rm -rf "$target"
-			cp -R "$here" "$target"
-		fi
-		# an earlier version of this shell: its settings stay
-		if [ -n "$old" ] && [ -f "$old/.gentoolarp-shell-release" ]; then
-			for f in config.json colors.json; do
-				[ ! -f "$old/$f" ] || cp "$old/$f" "$target/$f"
-			done
-		fi
+		mv "$new" "$target"
 	fi
 	python3 "$target/setup.py" prepare
 	[ "$login" = 0 ] || start_at_login
@@ -96,14 +99,17 @@ start_at_login() {
 		say "Pick Hyprland on your login screen"
 		return
 	fi
-	line='[ -n "$WAYLAND_DISPLAY$DISPLAY" ] || [ "$(tty)" != /dev/tty1 ] || . "$HOME/.config/quickshell/scripts/session"'
+	session='$HOME/.config/quickshell/scripts/session'
+	[ "$config" = "$HOME/.config" ] || session=$target/scripts/session
+	line='[ -n "$WAYLAND_DISPLAY$DISPLAY" ] || [ "$(tty)" != /dev/tty1 ] || . "'$session'"'
 	case $(basename "$(getent passwd "$(id -un)" | cut -d: -f7)") in
 	bash) for file in .bash_profile .bash_login .profile; do [ ! -f "$HOME/$file" ] || break; done
 		[ -f "$HOME/$file" ] || file=.bash_profile ;;
 	zsh) file=.zprofile ;;
 	fish)
 		file=.config/fish/conf.d/gentoolarp-shell.fish
-		line='status is-login; and test -z "$WAYLAND_DISPLAY$DISPLAY"; and test (tty) = /dev/tty1; and sh "$HOME/.config/quickshell/scripts/session"; and exit' ;;
+		case $config in "$HOME"/*) file=${config#"$HOME"/}/fish/conf.d/gentoolarp-shell.fish ;; esac
+		line='status is-login; and test -z "$WAYLAND_DISPLAY$DISPLAY"; and test (tty) = /dev/tty1; and sh "'$session'"; and exit' ;;
 	*) file=.profile ;;
 	esac
 	# they may start it themselves already
@@ -146,7 +152,8 @@ if [ "$me" = 0 ]; then
 		*) fail "Say who it is for with --user: $(echo "$found" | tr '\n' ' ')" ;;
 		esac
 	fi
-	echo "$user" | grep -qE '^[a-z_][a-z0-9_-]*$' || fail "Not a user name: $user"
+	# one that is there can be called something else
+	[ "$(id -un -- "$user" 2>/dev/null)" = "$user" ] || echo "$user" | grep -qE '^[a-z_][a-z0-9_-]*$' || fail "Not a user name: $user"
 	[ "$user" != root ] || fail "The desktop shouldn't run as root. Say who it is for with --user"
 	how=
 else
@@ -239,7 +246,7 @@ root_part() {
 	doas | sudo) "$how" "$@" ;;
 	su)
 		say "The root password, please"
-		su root -c "sh '$(printf %s "$here" | sed "s/'/'\\\\''/g")/install/root.sh' $distro $user $plan '$gpus' $binary" ;;
+		su root -c "sh '$(printf %s "$here" | sed "s/'/'\\\\''/g")/install/root.sh' $distro '$user' $plan '$gpus' $binary" ;;
 	esac
 }
 root_part || fail "Stopped. Once that is solved, run this again and it carries on"
@@ -248,13 +255,14 @@ root_part || fail "Stopped. Once that is solved, run this again and it carries o
 [ $login = 1 ] || rest=--no-login
 if [ "$me" = 0 ]; then
 	# the user may not be allowed to look into where root has it
+	# (without a terminal: on the first console their own profile would start the desktop here)
 	copy=$(mktemp -d /var/tmp/gentoolarp-shell.XXXXXX)
 	cp -R "$here" "$copy/shell"
 	chown -R "$user:" "$copy"
-	su - "$user" -s /bin/sh -c "sh '$copy/shell/install.sh' --home-part $rest" || fail "Couldn't set it up in $user's home. The files are in $copy"
+	su - "$user" -s /bin/sh -c "sh '$copy/shell/install.sh' --home-part $rest" </dev/null || fail "Couldn't set it up in $user's home. The files are in $copy"
 	rm -rf "$copy"
 else
-	sh "$here/install.sh" --home-part $rest
+	sh "$here/install.sh" --home-part $rest || fail "Couldn't set it up in your home. Once that is solved, run this again"
 fi
 
 echo

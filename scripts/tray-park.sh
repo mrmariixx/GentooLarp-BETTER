@@ -27,7 +27,8 @@ park)
 unpark)
 	id=$(printf '%s' "$2" | tr '[:upper:]' '[:lower:]')
 	[ -n "$id" ] || exit 0
-	cur=$(hyprctl activeworkspace -j | jq -r '.id')
+	# a named workspace has a negative id, which would be taken as a relative number
+	cur=$(hyprctl activeworkspace -j | jq -r 'if .id > 0 then .id else "name:" + .name end')
 	hyprctl clients -j | jq -r --arg ws "$ws" --arg id "$id" \
 		'.[] | select(.workspace.name == $ws and (.class | ascii_downcase) == $id) | .address' |
 	while read -r addr; do

@@ -11,12 +11,13 @@ if [ -d "$out" ] && [ -n "$(ls -A "$out")" ] && [ ! -f "$out/.gentoolarp-shell-r
 	exit 1
 fi
 mkdir -p "$out"
-out=$(cd "$out" && pwd)
+out=$(cd "$out" && pwd -P)
+case $out/ in "$src"/*) echo "$out is this folder itself" >&2; exit 1 ;; esac
 cd "$src"
 
 # every component in qmldir, plus the programs and data next to them
 files="qmldir shell.qml settings.qml setup.qml wallpaper.qml lock.qml polkit.qml SettingsFile.js setup.py clipboard.py sysinfo.py admin.py brightness.py udev/70-gentoolarp-shell-brightness.rules cava.conf
-	gentoo-logo.png exherbo-logo.png exherbo-zebrapig.png install.sh README.md LICENSE scripts/lock scripts/screenshot scripts/tray-park.sh scripts/open scripts/setup-root scripts/session scripts/autologin scripts/getty scripts/audio
+	gentoo-logo.png exherbo-logo.png exherbo-zebrapig.png install.sh LICENSE scripts/lock scripts/screenshot scripts/tray-park.sh scripts/open scripts/setup-root scripts/session scripts/autologin scripts/getty scripts/audio
 	theme-picker/themes.py theme-picker/player.py theme-picker/terminals.py theme-picker/palette.py hypr/gentoolarp-shell.lua hypr/motion.lua hypr/gamemode.lua hypr/shell-settings-pre.lua
 	shaders/wallfade.frag shaders/wallfade.frag.qsb
 	shaders/lightball.frag shaders/lightball.frag.qsb
@@ -27,9 +28,12 @@ for f in $(awk '{ print $NF }' qmldir) $files; do
 	mkdir -p "$out/$(dirname "$f")"
 	cp -p "$f" "$out/$f"
 done
+# edited where the release lives, so only a new one gets it from here
+[ -e "$out/README.md" ] || cp -p README.md "$out/"
 # with the wallpapers
 for t in themes/*/*; do
-	case $t in *.js) continue ;; esac
+	[ -f "$t" ] || continue
+	case $t in *.js | *.bak | *.part | *~) continue ;; esac
 	mkdir -p "$out/$(dirname "$t")"
 	cp -p "$t" "$out/$t"
 done
@@ -44,11 +48,16 @@ cp -Rp exherbo "$out/exherbo"
 rm -rf "$out/canvas"
 
 cp themes/green/colors.json "$out/colors.json"
-printf 'config.json\n__pycache__/\n*.so\n' > "$out/.gitignore"
+printf 'config.json\nconfig.json.broken\n__pycache__/\n*.so\n' > "$out/.gitignore"
 touch "$out/.gentoolarp-shell-release"
 
-if grep -rnI --exclude-dir=.git --exclude=make-release "$HOME" "$out"; then
+if grep -rlaF --exclude-dir=.git --exclude-dir=__pycache__ --exclude=config.json -e "$HOME" "$out"; then
 	echo "^ your home folder is mentioned in the files above" >&2
+	exit 1
+fi
+if (cd "$out" && find . -name .git -prune -o \( -name '*.bak*' -o -name '*~' -o -name '*.orig' -o -name '*.rej' -o -name '*.swp' -o -name .env \
+	-o -path ./ytm -o -path ./qbt -o -name 'agent-glow*' -o -name lock-test.qml -o -path ./scripts/first-boot -o -path ./theme-picker/shell.qml \) -print) | grep .; then
+	echo "^ these don't belong in a release" >&2
 	exit 1
 fi
 echo "Release in $out"

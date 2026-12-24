@@ -11,6 +11,9 @@ local home = os.getenv("HOME")
 local shell = debug.getinfo(1, "S").source:match("^@(.*)/hypr/[^/]*$") or (home .. "/.config/quickshell")
 local config = (os.getenv("XDG_CONFIG_HOME") or (home .. "/.config")) .. "/hypr"
 local function q(path) return "'" .. path:gsub("'", "'\\''") .. "'" end
+-- The bar's allocator gives freed memory back to the system: about 80 MB less.
+-- ShellConfig.appEnv and theme-picker/themes.py keep the setting away from other programs.
+local bar = [[exec env "MALLOC_CONF=${MALLOC_CONF:-narenas:2,background_thread:true,dirty_decay_ms:1000,muzzy_decay_ms:0}" qs -p ]]
 local function ipc(call) return hl.dsp.exec_cmd("qs -p " .. q(shell .. "/shell.qml") .. " ipc call " .. call) end
 local function script(name) return hl.dsp.exec_cmd(q(shell .. "/scripts/" .. name:match("^%S+")) .. name:match("^%S+(.*)$")) end
 
@@ -27,9 +30,9 @@ local own = section("own")
 
 hl.on("hyprland.start", function()
 	-- first sound, where systemd doesn't start it: the bar looks for it once
-	hl.exec_cmd(q(shell .. "/scripts/audio") .. (own.bar and "" or "; exec qs -p " .. q(shell .. "/shell.qml")))
+	hl.exec_cmd(q(shell .. "/scripts/audio") .. (own.bar and "" or "; " .. bar .. q(shell .. "/shell.qml")))
 	-- password prompts; turn off if you run another polkit agent
-	if start.polkit ~= false and not own.polkit then hl.exec_cmd("qs -p " .. q(shell .. "/polkit.qml")) end
+	if start.polkit ~= false and not own.polkit then hl.exec_cmd("MALLOC_CONF=narenas:1,background_thread:true,dirty_decay_ms:1000,muzzy_decay_ms:0 qs -p " .. q(shell .. "/polkit.qml")) end
 	-- clipboard history
 	if start.clipboard ~= false and not own.clipboard then
 		hl.exec_cmd("wl-paste --type text --watch cliphist store")
@@ -40,8 +43,8 @@ hl.on("hyprland.start", function()
 	local f = io.open(mark, "r")
 	if f then
 		f:close()
-		os.remove(mark)
-		hl.exec_cmd(q(shell .. "/scripts/lock") .. " || hyprctl dispatch 'hl.dsp.exit()'")
+		-- the mark stays until a password was given: scripts/session logs out if Hyprland crashes before
+		hl.exec_cmd("if " .. q(shell .. "/scripts/lock") .. "; then rm -f " .. mark .. "; else hyprctl dispatch 'hl.dsp.exit()'; fi")
 	elseif start.lock and not own.lock then hl.exec_cmd(q(shell .. "/scripts/lock")) end
 end)
 

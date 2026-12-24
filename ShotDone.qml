@@ -153,6 +153,7 @@ Item {
 
     Text {
         id: label
+        textFormat: Text.PlainText
         anchors.left: badge.right
         anchors.leftMargin: 12
         anchors.verticalCenter: parent.verticalCenter
@@ -167,6 +168,7 @@ Item {
     }
     Text {
         id: detail
+        textFormat: Text.PlainText
         anchors.left: label.left
         anchors.top: label.bottom
         anchors.topMargin: 1

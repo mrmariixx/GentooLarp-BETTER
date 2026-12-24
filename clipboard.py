@@ -23,7 +23,9 @@ BINARY = re.compile(r'^\[\[ binary data (.+?) (\w+) (\d+)x(\d+) \]\]$')
 CONTROL = re.compile(r'[\x00-\x1f\x7f-\x9f]')
 IMAGE_TYPES = {'png', 'jpg', 'jpeg', 'gif', 'bmp'}
 # Windows that paste with Ctrl+Shift+V; Ctrl+V means something else in a terminal.
-TERMINALS = {'foot', 'footclient', 'kitty', 'alacritty', 'org.wezfurlong.wezterm'}
+TERMINALS = {'foot', 'footclient', 'kitty', 'alacritty', 'org.wezfurlong.wezterm', 'com.mitchellh.ghostty',
+             'konsole', 'org.kde.konsole', 'gnome-terminal', 'gnome-terminal-server', 'org.gnome.terminal',
+             'org.gnome.console', 'org.gnome.ptyxis', 'xfce4-terminal'}
 
 
 def cliphist(*args, data=None):
@@ -56,6 +58,8 @@ def thumbnail(entry_id):
 
 def list_entries():
     result = cliphist('list')
+    if b'please store something first' in result.stderr:    # no database yet
+        return {'entries': []}
     if result.returncode != 0:
         return {'error': result.stderr.decode('utf-8', 'replace').strip() or 'cliphist list failed'}
     entries, images = [], []
@@ -88,6 +92,13 @@ def list_entries():
     return {'entries': entries}
 
 
+def is_text(data):
+    try:
+        return '\0' not in data.decode()
+    except UnicodeDecodeError:
+        return False
+
+
 def pick(entry_id, paste):
     data = cliphist('decode', entry_id).stdout
     if not data:
@@ -97,6 +108,9 @@ def pick(entry_id, paste):
         command += ['--type', 'image/png']
     elif data.startswith(b'\xff\xd8\xff'):
         command += ['--type', 'image/jpeg']
+    elif is_text(data):
+        # wl-copy would guess a type like application/x-desktop, which nothing pastes as text.
+        command += ['--type', 'text/plain']
     # wl-copy stays behind to serve the selection, so it must not hold our pipes.
     subprocess.run(command, input=data, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10)
     if paste:

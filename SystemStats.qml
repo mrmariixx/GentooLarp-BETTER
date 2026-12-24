@@ -39,7 +39,7 @@ Scope {
     }
     Timer {
         interval: 10000
-        running: stats.hasBattery
+        running: capacityFile.path !== ""       // also while a reading fails (waking up, battery swapped)
         repeat: true
         onTriggered: { capacityFile.reload(); statusFile.reload() }
     }

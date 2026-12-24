@@ -57,10 +57,8 @@ Item {
     readonly property bool anyMarks: entries.some(e => e && !e.isSeparator && (iconOf(e) !== "" || e.buttonType !== QsMenuButtonType.None))
 
     function iconOf(e) { return e && tray ? tray.usableIcon(e.icon) : "" }
-    // DBusMenu marks access keys with "_" ("__" is a literal underscore).
-    function clean(text) {
-        return (text || "").replace(/__/g, "\u0000").replace(/_/g, "").replace(/\u0000/g, "_")
-    }
+    // Quickshell has already taken out DBusMenu's access key marks; a "_" left is a real one.
+    function clean(text) { return text || "" }
 
     function openMenu(item, x) {
         if (opened && stack.length === 1 && menuItem === item) close()
@@ -99,7 +97,7 @@ Item {
         go(stack.concat([{ kind: "menu", item: menuItem, entry: e, title: clean(e.text) }]), 1)
     }
     function openAppMenu(item) {
-        if (!item.hasMenu) return
+        if (!item || !item.hasMenu) return
         go(stack.concat([{ kind: "menu", item: item, entry: null, title: tray.nameOf(item) }]), 1)
     }
 
@@ -107,6 +105,10 @@ Item {
         if (folderPage) {
             const app = apps[i]
             if (!app) return
+            if (app.onlyMenu && app.hasMenu) {
+                openAppMenu(app)
+                return
+            }
             tray.show(app)
             close()
             return

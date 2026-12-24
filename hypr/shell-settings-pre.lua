@@ -17,15 +17,16 @@ local ORDER = { "SUPER", "CTRL", "ALT", "SHIFT" }
 
 -- "super + shift + q" -> "SUPER + SHIFT + q" (mods in a fixed order; compare lowercased)
 function shell_norm(keys)
-	local mods, key = {}, ""
+	local mods, held = {}, {}
 	for part in tostring(keys):gmatch("[^+]+") do
 		part = part:gsub("^%s+", ""):gsub("%s+$", "")
 		local m = MODS[part:upper()]
-		if m then mods[m] = true elseif part ~= "" then key = part end
+		if m then mods[m] = true elseif part ~= "" then held[#held + 1] = part end
 	end
 	local out = {}
 	for _, m in ipairs(ORDER) do if mods[m] then out[#out + 1] = m end end
-	out[#out + 1] = key
+	-- more than one of these is a chord: "SUPER + SPACE + C" isn't "SUPER + C"
+	out[#out + 1] = table.concat(held, " + ")
 	return table.concat(out, " + ")
 end
 local function same(a, b) return shell_norm(a):lower() == shell_norm(b):lower() end

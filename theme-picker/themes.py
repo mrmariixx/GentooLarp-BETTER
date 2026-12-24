@@ -23,6 +23,8 @@ with the theme's name and wallpaper path, for anything else that should follow.
 """
 import argparse
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
+import fcntl
 import hashlib
 import json
 import os
@@ -36,17 +38,23 @@ import time
 import urllib.parse
 
 sys.dont_write_bytecode = True
+# meant for the bar alone (hypr/gentoolarp-shell.lua), not for what a theme starts
+if os.environ.get('MALLOC_CONF') == 'narenas:2,background_thread:true,dirty_decay_ms:1000,muzzy_decay_ms:0':
+    del os.environ['MALLOC_CONF']
+
 import palette
 import player as wall
 import terminals
 from player import PAINTERS, RUNTIME, read, quiet, spawn, wait, yin_programs
 
 HOME = Path.home()
+CONFIG = Path(os.environ.get('XDG_CONFIG_HOME') or HOME/'.config')
 SHELL = Path(__file__).resolve().parent.parent
 THEMES = HOME / '.config/themes'
 BUNDLED = SHELL / 'themes'
 VIDEO = ('.mp4','.mkv','.webm','.mov','.gif')
 PICTURE = ('.jpg','.jpeg','.png','.webp','.avif','.bmp')
+FOREIGN = ('.webp','.avif')           # Qt only reads these with extra plugins
 CACHE = HOME / '.cache/theme/previews'
 STATE = HOME / '.cache/theme'
 HEX = re.compile(r'^#[0-9a-fA-F]{6}$')
@@ -58,7 +66,7 @@ EFFECTS = ('fade','circle','ripple','burn','glitch','wipe','pixel','random')
 def thumbnail(video, width=1000):
     if video is None:
         return ''
-    key = hashlib.sha256(f'{video}:{video.stat().st_mtime_ns}:{video.stat().st_size}'.encode()).hexdigest()[:24]
+    key = hashlib.sha256(os.fsencode(f'{video}:{video.stat().st_mtime_ns}:{video.stat().st_size}')).hexdigest()[:24]
     CACHE.mkdir(parents=True, exist_ok=True)
     dest = CACHE / (key + ('' if width == 1000 else f'-{width}') + '.jpg')
     if not dest.exists():
@@ -83,7 +91,7 @@ def clip(video):
     after a wallpaper changes has no clip yet."""
     if video is None:
         return ''
-    key = hashlib.sha256(f'{video}:{video.stat().st_mtime_ns}:{video.stat().st_size}'.encode()).hexdigest()[:24]
+    key = hashlib.sha256(os.fsencode(f'{video}:{video.stat().st_mtime_ns}:{video.stat().st_size}')).hexdigest()[:24]
     CACHE.mkdir(parents=True, exist_ok=True)
     dest = CACHE / (key + '.mp4')
     if dest.exists():
@@ -108,7 +116,7 @@ def theme_folders():
     found = {}
     for root in (BUNDLED,THEMES):
         if root.is_dir():
-            found.update({f.name:f for f in root.iterdir() if f.is_dir() and (f/'colors.json').is_file()})
+            found.update({f.name:f for f in root.iterdir() if f.name[0] != '.' and f.is_dir() and (f/'colors.json').is_file()})
     return found
 
 def title(folder):
@@ -129,7 +137,7 @@ def catalog():
             for key in ('bg','bgDark','fg','barAccent','purple','red','goodGreen','blue'):
                 if not HEX.fullmatch(colors.get(key,'')):
                     raise ValueError(f'Invalid {key}')
-        except (OSError, ValueError, TypeError):
+        except (OSError, ValueError, TypeError, AttributeError):
             continue
         paper = wallpaper(folder)
         video = paper if paper is not None and paper.suffix.lower() in VIDEO else None
@@ -152,7 +160,7 @@ def painted():
     """Something else takes care of the wallpaper."""
     if os.access(SWITCHER,os.X_OK) or os.access(HOOK,os.X_OK):
         return True
-    config = re.sub(r'--[^\n]*','',read(HOME/'.config/hypr/hyprland.lua'))
+    config = re.sub(r'--[^\n]*','',read(CONFIG/'hypr/hyprland.lua'))
     if any(re.search(rf'(?<![\w-]){p}(?![\w-])',config) for p in PAINTERS):
         return True
     return bool(wall.here(PAINTERS))
@@ -170,16 +178,17 @@ def bar(*call):
     return quiet('qs','-p',str(SHELL/'shell.qml'),'ipc','call',*call)
 
 def still(paper):
-    """The first frame, at full size, for the transition."""
-    if paper.suffix.lower() not in VIDEO:
+    """The first frame, at full size, for the transition; or a picture in a format Qt can read."""
+    foreign = paper.suffix.lower() in FOREIGN
+    if paper.suffix.lower() not in VIDEO and not foreign:
         return str(paper)
     folder = STATE/'stills'
     folder.mkdir(parents=True,exist_ok=True)
-    dest = folder/(hashlib.sha256(f'v4:{paper}:{paper.stat().st_mtime_ns}'.encode()).hexdigest()[:24] + '.jpg')
+    dest = folder/(hashlib.sha256(os.fsencode(f'v4:{paper}:{paper.stat().st_mtime_ns}')).hexdigest()[:24] + ('.png' if foreign else '.jpg'))
     if not dest.exists():
-        temp = dest.with_suffix('.part.jpg')
-        if quiet('ffmpeg','-nostdin','-loglevel','error','-y','-i',str(paper),'-frames:v','1','-vf',
-                 'scale=in_color_matrix=bt709,format=rgb24','-q:v','2',str(temp),timeout=25) is None:
+        temp = dest.with_suffix(f'.{os.getpid()}.part{dest.suffix}')
+        how = ['-compression_level','1'] if foreign else ['-vf','scale=in_color_matrix=bt709,format=rgb24','-q:v','2']
+        if quiet('ffmpeg','-nostdin','-loglevel','error','-y','-i',str(paper),'-frames:v','1',*how,str(temp),timeout=25) is None or not temp.exists():
             temp.unlink(missing_ok=True)
             return ''
         temp.rename(dest)
@@ -189,6 +198,8 @@ def paint(paper, colors, fade=True):
     """Show a wallpaper: the still sweeps over the old one, then the player changes underneath."""
     who = player()
     STATE.mkdir(parents=True,exist_ok=True)
+    if who and paper is not None and paper.suffix.lower() in FOREIGN:
+        paper = Path(still(paper) or paper)
     (STATE/'wallpaper').write_text(str(paper or '') + '\n')
     if not who:
         return
@@ -235,7 +246,7 @@ def start():
     if game_mode():
         return {'ok':True,'player':who}
     if who:
-        paint(wallpaper(folder),json.loads((folder/'colors.json').read_text()),fade=False)
+        paint(wallpaper(folder),{},fade=False)
         print('shown',flush=True)       # the bar opens the setup wizard then, which takes a still of it
         time.sleep(3)                   # one that hyprland.lua starts may only be up by now
         with wall.alone():
@@ -245,7 +256,8 @@ def start():
 def pause(on):
     who = player()
     if who == 'shell':
-        wall.screen('pause','true' if on else 'false')
+        if wall.screen('pause','true' if on else 'false') is None and not on:
+            start()                     # it was never started, when game mode was on by then
     elif who == 'yin' and on:
         with wall.alone():
             wall.stop()
@@ -272,9 +284,15 @@ def wear(text):
     except (OSError, ValueError, KeyError) as e:
         print('terminals:',e,file=sys.stderr)
 
-def switch(name, folder):
+@contextmanager
+def turn():
+    """Two switches at once would leave the wallpaper of one with the colours of the other."""
+    with open(STATE/'apply.lock','w') as f:
+        fcntl.flock(f,fcntl.LOCK_EX)
+        yield
+
+def switch(name, folder, text):
     """The built-in switcher: wallpaper, colours, then the user's hook."""
-    text = (folder/'colors.json').read_text()
     paper = wallpaper(folder)
     # the colours turn with the wallpaper
     with ThreadPoolExecutor(1) as side:
@@ -291,22 +309,29 @@ def apply(name, again=False):
     folder = theme_folders().get(name)
     if folder is None:
         raise ValueError('Unknown theme')
+    text = (folder/'colors.json').read_text()
+    if not isinstance(json.loads(text),dict):
+        raise ValueError('Not a theme')
     STATE.mkdir(parents=True,exist_ok=True)
+    with turn():
+        put_on(name,folder,text,again)
+    return {'ok':True,'name':name}
+
+def put_on(name, folder, text, again):
     if os.access(SWITCHER,os.X_OK) and folder.parent == THEMES:
         effect = 'none' if again else option('wallpaperEffect') or os.environ.get('THEME_TRANSITION','wipe')
         result = subprocess.run([str(SWITCHER),name],capture_output=True,text=True,timeout=120,env={**os.environ,'THEME_TRANSITION':effect})
         if result.returncode:
             raise RuntimeError((result.stderr or result.stdout or 'Theme switch failed')[-1600:])
     elif again:
-        wear((folder/'colors.json').read_text())
+        wear(text)
     else:
-        switch(name,folder)
+        switch(name,folder,text)
     recent = [name]+[n for n in read(STATE/'recent').splitlines() if n != name]
     fd,temp = tempfile.mkstemp(dir=STATE)
     with os.fdopen(fd,'w') as stream:
         stream.write('\n'.join(recent)+'\n')
     os.replace(temp,STATE/'recent')
-    return {'ok':True,'name':name}
 
 # ---- making and changing them ------------------------------------------------------------------
 
@@ -351,15 +376,21 @@ def owned(name):
         raise ValueError('Unknown theme')
     if folder.parent != THEMES:         # changing one of the shell's makes a copy that is yours
         THEMES.mkdir(parents=True,exist_ok=True)
-        shutil.copytree(folder,THEMES/name)
+        part = Path(tempfile.mkdtemp(prefix='.new-',dir=THEMES))
+        try:
+            shutil.copytree(folder,part,dirs_exist_ok=True)
+            part.rename(THEMES/name)
+        except BaseException:
+            shutil.rmtree(part,ignore_errors=True)
+            raise
         folder = THEMES/name
     return folder
 
 def save(name, changes):
     for key,value in changes.items():
         number = isinstance(value,(int,float)) and not isinstance(value,bool) and 0 <= value <= 1
-        many = key == 'terminalPalette' and isinstance(value,list) and len(value) == 16 and all(isinstance(v,str) and HEX.match(v) for v in value)
-        if not re.fullmatch(r'[A-Za-z0-9]+',key) or not (number or many or isinstance(value,str) and VALUE.match(value)):
+        many = key == 'terminalPalette' and isinstance(value,list) and len(value) == 16 and all(isinstance(v,str) and HEX.fullmatch(v) for v in value)
+        if not re.fullmatch(r'[A-Za-z0-9]+',key) or not (number or many or isinstance(value,str) and VALUE.fullmatch(value)):
             raise ValueError('Not a colour: ' + key)
     folder = owned(name)
     colors = json.loads((folder/'colors.json').read_text())
@@ -395,7 +426,7 @@ def remove(name):
 # ---- choosing a file --------------------------------------------------------------------------
 
 def user_folder(name, default):
-    found = re.search(rf'^XDG_{name}_DIR="(.*)"$',read(HOME/'.config/user-dirs.dirs'),re.M)
+    found = re.search(rf'^XDG_{name}_DIR="(.*)"$',read(CONFIG/'user-dirs.dirs'),re.M)
     path = Path(found[1].replace('$HOME',str(HOME))) if found else HOME/default
     return path if path.is_dir() and path != HOME else None
 
@@ -436,7 +467,14 @@ if __name__ == '__main__':
                'save':lambda n: save(n,json.load(sys.stdin)),'rename':rename,'remove':remove,'browse':browse,'thumbs':thumbs}
     parser.add_argument('action',choices=list(actions))
     parser.add_argument('args',nargs='*')
-    given = parser.parse_args()
+    # what follows the action is never an option, whatever a theme or file is called
+    given = argparse.Namespace(action=sys.argv[1],args=sys.argv[2:]) if sys.argv[1:2] and sys.argv[1] in actions else parser.parse_args()
+    if given.action == 'apply':
+        # Closing Settings kills what it started: a switch is finished regardless, by a process of its own.
+        child = os.fork()
+        if child:
+            sys.exit(os.waitstatus_to_exitcode(os.waitpid(child,0)[1]) and 1)
+        os.setsid()
     try:
         answer = actions[given.action](*given.args)
         if answer is not None:

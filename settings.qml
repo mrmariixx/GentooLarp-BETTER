@@ -47,10 +47,10 @@ ShellRoot {
     // Does the main config load our file? If not, changes only last until Hyprland restarts.
     readonly property bool includedEnd: {
         const t = (lua ? luaText : confConf.text()) ?? ""
-        return /shell-settings\.(lua|conf)/.test(t)
+        return /^(?!\s*(--|#)).*shell-settings\.(lua|conf)/m.test(t)
     }
     // Lua configs also load a preamble first, which records binds for the Keybinds page
-    readonly property bool includedPre: !lua || /shell-settings-pre\.lua/.test(luaText)
+    readonly property bool includedPre: !lua || /^(?!\s*--).*shell-settings-pre\.lua/m.test(luaText)
     readonly property bool included: includedEnd && includedPre
     readonly property string preSource: Quickshell.shellPath("hypr/shell-settings-pre.lua")
     readonly property string preFile: hyprDir + "/shell-settings-pre.lua"
@@ -60,7 +60,11 @@ ShellRoot {
         path: app.dataFile
         blockLoading: true
         atomicWrites: true
+        watchChanges: true
         printErrors: false
+        // written by the setup wizard meanwhile: go on from that, not from what was here before
+        onFileChanged: if (!saveTimer.running) reload()
+        onLoaded: if (app.written !== "" && text() !== app.written && !saveTimer.running) { app.takeSaved(text()); outsideRead.restart() }
     }
     FileView {
         id: outView
@@ -69,7 +73,11 @@ ShellRoot {
         printErrors: false
         // writes are async: reload only once the new file is on disk, or Hyprland re-reads the old values
         onSaved: if (app.reloadAfterSave) { app.reloadAfterSave = false; reloader.running = true }
-        onSaveFailed: (err) => app.flash("Couldn't save " + app.outFile + ": " + err, true)
+        onSaveFailed: (err) => { app.reloadAfterSave = false; app.flash("Couldn't save " + app.outFile + ": " + err, true) }
+    }
+    Connections {
+        target: ShellConfig.file
+        function onSaveFailed(err) { app.flash("Couldn't save " + ShellConfig.file.path + ": " + err, true) }
     }
 
     // ---- the settings -------------------------------------------------------------------
@@ -228,6 +236,7 @@ ShellRoot {
             return
         }
         if (same(values[key], v)) return
+        if (!prior.hasOwnProperty(key)) prior[key] = [overrides[key], bases[key]]
         if (!isOverridden(key) && !bases.hasOwnProperty(key) && values[key] !== undefined) {
             const nb = Object.assign({}, bases); nb[key] = values[key]; bases = nb
         }
@@ -389,6 +398,8 @@ ShellRoot {
         saveKeys("Shortcut changed")
     }
     function resetBind(b) {
+        const other = conflictFor(origOf(b), b)
+        if (other) { flash(prettyKeys(origOf(b)).join(" + ") + " is taken by “" + (other.label || other.description || dispatcherLabel(other)) + "”", true); return }
         const nm = Object.assign({}, keyMoves); delete nm[normKeys(origOf(b))]; keyMoves = nm
         saveKeys("Shortcut restored")
     }
@@ -404,6 +415,8 @@ ShellRoot {
         saveKeys("Shortcut turned off")
     }
     function enableBind(b) {
+        const other = conflictFor(origOf(b), null)
+        if (other) { flash(prettyKeys(origOf(b)).join(" + ") + " is taken by “" + (other.label || other.description || dispatcherLabel(other)) + "”", true); return }
         keyDisabled = keyDisabled.filter(k => !sameKeys(k, origOf(b)))
         saveKeys("Shortcut turned back on")
     }
@@ -488,7 +501,7 @@ ShellRoot {
                     const key = line.slice(0, tab).replace(/:/g, ".")
                     try {
                         const o = JSON.parse(line.slice(tab + 1))
-                        if ("int" in o) nv[key] = o.int
+                        if ("int" in o) nv[key] = app.itemFor(key)?.type === "bool" ? o.int !== 0 : o.int     // older versions report 0 and 1
                         else if ("float" in o) nv[key] = Math.round(o.float * 1000) / 1000
                         else if ("bool" in o) nv[key] = o.bool
                         else if ("str" in o) nv[key] = o.str === "[[EMPTY]]" ? "" : o.str
@@ -517,6 +530,7 @@ ShellRoot {
     // hyprctl call at a time.
     property var pending: ({})
     property var inFlight: ({})
+    property var prior: ({})        // what was saved for a key before a change Hyprland hasn't taken yet
     Timer {
         id: applyTimer
         interval: 30
@@ -543,19 +557,41 @@ ShellRoot {
             const out = (applyOut.text + applyErr.text).trim()
             const bad = code !== 0 || /^error|unknown|invalid/im.test(out)
             if (bad) {
-                // Hyprland refused it: drop those keys from what we save and show the real value again
+                // Hyprland refused it: what was saved before stays, and the real value is shown again
                 const no = Object.assign({}, app.overrides)
                 const nb = Object.assign({}, app.bases)
-                for (const k of Object.keys(app.inFlight)) { delete no[k]; delete nb[k] }
+                for (const k of Object.keys(app.inFlight)) {
+                    if (app.pending.hasOwnProperty(k)) continue
+                    const was = app.prior[k] ?? []
+                    if (was[0] === undefined) delete no[k]; else no[k] = was[0]
+                    if (was[1] === undefined) delete nb[k]; else nb[k] = was[1]
+                }
                 app.overrides = no
                 app.bases = nb
                 saveTimer.restart()
                 app.flash(out.replace(/^error:\s*/i, "").replace(/^.*?:\d+:\s*/, "") || "Value not accepted", true)
                 app.readValues()
             }
+            for (const k of Object.keys(app.inFlight)) if (!app.pending.hasOwnProperty(k)) delete app.prior[k]
             app.inFlight = ({})
             if (Object.keys(app.pending).length) applyTimer.restart()
         }
+    }
+
+    property string written: ""        // our file as this window last read or wrote it
+    property string unreadable: ""     // its text when it wasn't valid; kept as .broken before a change replaces it
+    function takeSaved(text) {
+        written = text || " "
+        var d = {}
+        unreadable = ""
+        try { d = JSON.parse(text || "{}") }
+        catch (e) { console.warn("shell-settings.json:", e.message); unreadable = text }
+        d = Format.clean(d)
+        overrides = d.overrides
+        bases = d.original
+        keyMoves = d.keybinds.moves
+        keyDisabled = d.keybinds.disabled
+        keyCustom = d.keybinds.custom
     }
 
     // ---- save ---------------------------------------------------------------------------
@@ -567,8 +603,11 @@ ShellRoot {
     }
     function save() {
         const data = { overrides: overrides, original: bases, keybinds: { moves: keyMoves, disabled: keyDisabled, custom: keyCustom } }
-        dataView.setText(JSON.stringify(data, null, 2) + "\n")
-        if (lua) Quickshell.execDetached(["sh", "-c", 'cmp -s "$1" "$2" || cp -f "$1" "$2"', "sh", preSource, preFile])
+        if (unreadable) Quickshell.execDetached(["sh", "-c", 'printf %s "$1" > "$2"', "sh", unreadable, dataFile + ".broken"])
+        unreadable = ""
+        written = JSON.stringify(data, null, 2) + "\n"
+        dataView.setText(written)
+        if (lua) Quickshell.execDetached(["sh", "-c", 'cmp -s "$1" "$2" || { cp -f "$1" "$2.new" && mv -f "$2.new" "$2"; }', "sh", preSource, preFile])
         outView.setText(lua ? Format.luaFile(data) : Format.confFile(data))
         if (reloadAfterSave) {
             // outView.onSaved runs the reload
@@ -587,18 +626,22 @@ ShellRoot {
         }
     }
     Timer { id: reloadRead; interval: 250; onTriggered: { app.readValues(); app.dumpBinds() } }
+    // once whoever wrote our file has had Hyprland load it
+    Timer { id: outsideRead; interval: 1500; onTriggered: { app.readValues(); app.dumpBinds() } }
 
     // Appends the one line that makes the main config load our file.
     function makePermanent() {
+        const plain = hyprDir === home + "/.config/hypr"
+        const at = name => plain ? 'os.getenv("HOME") .. "/.config/hypr/' + name + '"' : Format.luaVal(hyprDir + "/" + name)
         const tail = includedEnd ? "" : lua
-            ? '\n-- Settings from the shell\'s Settings window. Keep this at the end so they win.\npcall(dofile, os.getenv("HOME") .. "/.config/hypr/shell-settings.lua")\n'
-            : "\n# Settings from the shell's Settings window. Keep this at the end so they win.\nsource = ~/.config/hypr/shell-settings.conf\n"
+            ? '\n-- Settings from the shell\'s Settings window. Keep this at the end so they win.\npcall(dofile, ' + at("shell-settings.lua") + ')\n'
+            : "\n# Settings from the shell's Settings window. Keep this at the end so they win.\nsource = " + (plain ? "~/.config/hypr" : hyprDir) + "/shell-settings.conf\n"
         const head = includedPre ? ""
-            : '-- Shell Settings preamble: records binds so the Settings window can list and move them. Keep this first.\npcall(dofile, os.getenv("HOME") .. "/.config/hypr/shell-settings-pre.lua")\n\n'
+            : '-- Shell Settings preamble: records binds so the Settings window can list and move them. Keep this first.\npcall(dofile, ' + at("shell-settings-pre.lua") + ')\n\n'
         save()
-        includer.command = ["sh", "-c", 'f="$3"; [ -n "$4" ] && cp -f "$4" "$5"; '
-            + 'if [ -n "$1" ]; then t=$(mktemp) && { printf "%s" "$1"; cat "$f"; } > "$t" && cat "$t" > "$f" && rm -f "$t" || exit 1; fi; '
-            + 'if [ -n "$2" ]; then printf "%s" "$2" >> "$f" || exit 1; fi',
+        // whole or not at all; a symlinked config keeps its link
+        includer.command = ["sh", "-c", '[ -n "$4" ] && cp -f "$4" "$5"; f=$(readlink -f "$3") && t=$(mktemp "$f.XXXXXX") || exit 1; '
+            + '{ [ ! -e "$f" ] || cp -p "$f" "$t"; } && { printf "%s" "$1"; [ ! -e "$f" ] || cat "$f"; printf "%s" "$2"; } > "$t" && mv -f "$t" "$f" || { rm -f "$t"; exit 1; }',
             "sh", head, tail, mainConfig, lua ? preSource : "", preFile]
         includer.running = true
     }
@@ -613,16 +656,8 @@ ShellRoot {
     }
 
     Component.onCompleted: {
-        try {
-            const d = JSON.parse(dataView.text() || "{}") ?? {}
-            // first version stored the overrides flat
-            if (d.overrides && typeof d.overrides === "object") { overrides = d.overrides; bases = d.original ?? {} }
-            else overrides = d
-            const kb = d.keybinds ?? {}
-            keyMoves = kb.moves ?? {}
-            keyDisabled = kb.disabled ?? []
-            keyCustom = kb.custom ?? []
-        } catch (e) { overrides = {}; bases = {} }
+        Quickshell.watchFiles = false     // an update or a restored backup changes files next to this one; a reload would end it halfway
+        takeSaved(dataView.text() ?? "")
         luaText = luaConf.text() ?? ""
         readValues()
         dumpBinds()
@@ -710,8 +745,13 @@ ShellRoot {
     readonly property bool maintainer: admin.maintainer === true
     FileView { id: firstBoot; path: Quickshell.shellPath("scripts/first-boot"); blockLoading: true; printErrors: false }    // not in a release
     property string adminBusy: ""      // the action under way
-    onPageChanged: if (page === "admin") adminRun("status")
+    onPageChanged: {
+        if (page === "admin") adminRun("status")
+        else if (page === "display") monitorsProc.running = true
+    }
+    property var adminNext: null      // asked for while the status was being read
     function adminRun(action, arg) {
+        if (adminBusy === "status" && action !== "status") adminNext = [action, arg]
         if (adminBusy !== "") return
         adminBusy = action
         adminProc.command = ["python3", Quickshell.shellPath("admin.py"), action].concat(arg ? [arg] : [])
@@ -725,7 +765,14 @@ ShellRoot {
                 app.adminBusy = ""
                 var r
                 try { r = JSON.parse(text) } catch (e) { r = { error: "admin.py failed" } }
-                if (action === "status" && !r.error) { app.admin = r; return }
+                if (action === "status" && !r.error) app.admin = r
+                if (app.adminNext) {
+                    const next = app.adminNext
+                    app.adminNext = null
+                    Qt.callLater(() => app.adminRun(...next))
+                    return
+                }
+                if (action === "status" && !r.error) return
                 if (r.error) app.flash(r.error, true)
                 else if (action === "check") app.flash(r.updates ? r.updates + (r.updates === 1 ? " update" : " updates") : "Up to date", false)
                 else if (r.message) app.flash(r.message, false)
@@ -751,13 +798,19 @@ ShellRoot {
     // Qt.quit() has no receiver in Quickshell (the process would linger without a
     // window and swallow the menu's "raise"). Saves first, then ends this process only.
     function quit() {
+        content.forceActiveFocus()      // takes what is still being typed
         endCapture()
         if (saveTimer.running) { saveTimer.stop(); save() }
         win.visible = false
-        if (!yinGet.running) quitter.running = true
+        finish()
     }
-    // closed while yin was being built: that is finished first
-    Connections { target: yinGet; function onExited() { if (!win.visible) quitter.running = true } }
+    // closed while yin was being built, a backup restored or a theme put on: that is finished first
+    function finish() {
+        if (!win.visible && !yinGet.running && !themeApply.running && !adminNext && ["", "status", "check"].includes(adminBusy)) quitter.running = true
+    }
+    Connections { target: yinGet; function onExited() { app.finish() } }
+    Connections { target: themeApply; function onExited() { app.finish() } }
+    Connections { target: adminProc; function onExited() { app.finish() } }
     Process {
         id: quitter
         command: ["sh", "-c", "sleep 0.3; kill -TERM $PPID"]
@@ -1129,6 +1182,7 @@ ShellRoot {
                             color: app.statusError ? SettingsUi.danger : SettingsUi.accent
                         }
                         Text {
+                            textFormat: Text.PlainText
                             anchors.verticalCenter: parent.verticalCenter
                             width: Math.min(implicitWidth, toast.parent.width - 100)
                             elide: Text.ElideRight
@@ -1249,7 +1303,7 @@ ShellRoot {
                     }
                     else if (ac.data_.action === "firstboot") {
                         // a new user's first login, in a sealed off session of its own
-                        Quickshell.execDetached([Quickshell.shellPath("scripts/first-boot")])
+                        Quickshell.execDetached({ command: [Quickshell.shellPath("scripts/first-boot")], environment: ShellConfig.appEnv })
                         app.quit()
                     }
                 }
@@ -1298,8 +1352,9 @@ ShellRoot {
                 Btn {
                     visible: ad.what === "log"
                     text: "Open"
-                    onClicked: Quickshell.execDetached(["sh", "-c", ShellConfig.terminalScript, "sh", ShellConfig.terminal,
-                                                        "qs", "-p", Quickshell.shellPath("shell.qml"), "log", "-f"])
+                    onClicked: Quickshell.execDetached({ environment: ShellConfig.appEnv,
+                        command: ["sh", "-c", ShellConfig.terminalScript, "sh", ShellConfig.terminal,
+                                  "qs", "-p", Quickshell.shellPath("shell.qml"), "log", "-f"] })
                 }
                 Btn { visible: ad.what === "export"; text: "Export"; onClicked: app.adminRun("export") }
             }
@@ -1379,12 +1434,14 @@ ShellRoot {
                             anchors.leftMargin: 14
                             anchors.verticalCenter: parent.verticalCenter
                             Text {
+                                textFormat: Text.PlainText
                                 text: (modelData.make + " " + modelData.model).trim() || modelData.name
                                 font.family: SettingsUi.font
                                 font.pixelSize: 14
                                 color: SettingsUi.text
                             }
                             Text {
+                                textFormat: Text.PlainText
                                 text: modelData.name + "  ·  " + modelData.width + "×" + modelData.height
                                     + " @ " + Math.round(modelData.refreshRate) + " Hz  ·  scale " + Number(modelData.scale).toFixed(2).replace(/\.?0+$/, "")
                                     + (modelData.vrr ? "  ·  VRR" : "")
@@ -1633,6 +1690,7 @@ ShellRoot {
             width: parent.width - chips.width - 50
             spacing: 2
             Text {
+                textFormat: Text.PlainText
                 width: parent.width
                 text: br.group.label || "Shortcut"
                 elide: Text.ElideRight
@@ -1641,6 +1699,7 @@ ShellRoot {
                 color: SettingsUi.text
             }
             Text {
+                textFormat: Text.PlainText
                 width: parent.width
                 visible: text !== ""
                 text: br.group.code ?? ""
@@ -2110,7 +2169,7 @@ ShellRoot {
             anchors.fill: parent
             hoverEnabled: true
             cursorShape: Qt.PointingHandCursor
-            onClicked: app.page = nr.pageData.id
+            onClicked: { content.forceActiveFocus(); app.page = nr.pageData.id }
         }
     }
 
@@ -2270,7 +2329,8 @@ ShellRoot {
                 onActiveFocusChanged: if (activeFocus) selectAll()
                 onEditingFinished: {
                     let n = parseFloat(text.replace(",", "."))
-                    if (!isNaN(n)) {
+                    // left as it was: a value between the steps or beyond the slider stays too
+                    if (!isNaN(n) && text !== sl.label(sl.value)) {
                         if (sl.percent) n = n / 100
                         const v = sl.snapTo(n)
                         if (v !== sl.value) sl.moved(v)

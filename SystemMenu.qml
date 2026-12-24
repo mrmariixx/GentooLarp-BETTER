@@ -108,7 +108,7 @@ Item {
     // raise it if it's already open, start it otherwise.
     readonly property string settingsPath: Quickshell.shellPath("settings.qml")   // Qt.resolvedUrl gives qs:@/… here
     function openSettings() {
-        run(["sh", "-c", 'qs -p "$1" ipc call settings raise >/dev/null 2>&1 || exec qs -p "$1" -d >/dev/null 2>&1', "sh", settingsPath])
+        run(["sh", "-c", 'qs -p "$1" ipc call settings raise >/dev/null 2>&1 || MALLOC_CONF=narenas:1,background_thread:true,dirty_decay_ms:1000,muzzy_decay_ms:0 exec qs -p "$1" -d >/dev/null 2>&1', "sh", settingsPath])
     }
 
     function move(step) {
@@ -162,7 +162,7 @@ Item {
                 }
                 break
             case Qt.Key_Return: case Qt.Key_Enter: case Qt.Key_Space:
-                menu.activate(menu.cursor)
+                if (!event.isAutoRepeat) menu.activate(menu.cursor)    // holding it must not confirm
                 break
             default: event.accepted = false
             }

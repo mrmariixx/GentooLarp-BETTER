@@ -365,7 +365,8 @@ Item {
                         width: parent.width
                         visible: text !== ""
                         // Pictures are left out: a notification must not make the bar load files or URLs.
-                        text: row.body.replace(/<img\b[^>]*>/gi, "")
+                        // The second replace is for what is left: "<im<img>g", "<img" without an end
+                        text: row.body.replace(/<[\s\x85]*img\b[^>]*>/gi, "").replace(/<(?=[\s\x85]*img)/gi, "&lt;")
                         textFormat: Text.StyledText
                         color: center.textColor
                         opacity: 0.68

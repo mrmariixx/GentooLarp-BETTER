@@ -1,6 +1,8 @@
 // The wallpaper: a picture or a looping video behind everything, on every screen. A program of
 // its own, so that a restart of the bar doesn't touch it. theme-picker/themes.py starts it and
 // tells it what to show; it stops drawing while nobody can see it.
+// Nothing is ever encoded here: without this Qt starts the hardware encoders just to look
+//@ pragma Env QT_FFMPEG_ENCODING_HW_DEVICE_TYPES=,
 //@ pragma Env QSG_RENDER_LOOP=threaded
 
 import Quickshell
@@ -22,7 +24,10 @@ ShellRoot {
         if (p === path) return
         waiting = p ? Quickshell.screens.length : 0
         path = p
+        late.restart()
     }
+    // a screen unplugged while loading, or a file that never shows, holds nobody up for longer
+    Timer { id: late; interval: 5000; onTriggered: root.waiting = 0 }
     FileView {
         path: Quickshell.env("HOME") + "/.cache/theme/wallpaper"
         blockLoading: true
@@ -33,6 +38,7 @@ ShellRoot {
         target: "wallpaper"
         function open(path: string): void { root.show(path) }      // "show" is taken by qs ipc itself
         function ready(): bool { return root.waiting <= 0 }
+        function pid(): int { return Quickshell.processId }
         function pause(on: bool): void { root.paused = on }
         function quit(): void { Qt.quit() }
     }
@@ -61,28 +67,43 @@ ShellRoot {
                 source: root.path && !/\.(mp4|mkv|webm|mov|gif)$/i.test(root.path) ? root.link(root.path) : ""
                 sourceSize: Qt.size(win.width * win.modelData.devicePixelRatio, win.height * win.modelData.devicePixelRatio)
                 asynchronous: true
+                autoTransform: true         // photos lie on their side otherwise
                 retainWhileLoading: true
                 fillMode: Image.PreserveAspectCrop
                 onStatusChanged: if (source != "" && (status === Image.Ready || status === Image.Error)) win.arrived()
             }
-            VideoOutput {
-                id: out
+            // Only there for a video: a player that has nothing to do still takes ~40 MB.
+            Loader {
                 anchors.fill: parent
-                visible: root.video
-                fillMode: VideoOutput.PreserveAspectCrop
-                Connections { target: out.videoSink; function onVideoFrameChanged() { if (win.counted !== root.path && player.position > 0) win.arrived() } }
+                active: root.video
+                sourceComponent: VideoOutput {
+                    id: out
+                    readonly property bool covered: win.covered
+                    fillMode: VideoOutput.PreserveAspectCrop
+                    Connections {
+                        target: out.videoSink
+                        function onVideoFrameChanged() {
+                            // a picture saved as .gif never gets past 0
+                            if (win.counted !== root.path && (player.position > 0 || player.duration < 200 && out.loaded)) win.arrived()
+                        }
+                    }
+                    MediaPlayer {
+                        id: player
+                        source: root.video ? root.link(root.path) : ""
+                        videoOutput: out
+                        loops: MediaPlayer.Infinite
+                        onErrorOccurred: (e, text) => { console.warn("wallpaper:", text); win.arrived() }
+                        onSourceChanged: out.play()
+                    }
+                    // paused before it began: there is nothing to wait for
+                    readonly property bool loaded: [MediaPlayer.LoadedMedia, MediaPlayer.BufferedMedia, MediaPlayer.EndOfMedia].includes(player.mediaStatus)
+                    readonly property bool settled: covered && loaded && player.source != ""
+                    onSettledChanged: if (settled) win.arrived()
+                    onCoveredChanged: play()
+                    Component.onCompleted: play()
+                    function play() { if (player.source != "") covered ? player.pause() : player.play() }
+                }
             }
-            MediaPlayer {
-                id: player
-                source: /\.(mp4|mkv|webm|mov|gif)$/i.test(root.path) ? root.link(root.path) : ""
-                videoOutput: out
-                loops: MediaPlayer.Infinite
-                onErrorOccurred: (e, text) => { console.warn("wallpaper:", text); win.arrived() }
-                onSourceChanged: win.play()
-            }
-            onCoveredChanged: play()
-            Component.onCompleted: play()
-            function play() { if (player.source != "") covered ? player.pause() : player.play() }
         }
     }
 }

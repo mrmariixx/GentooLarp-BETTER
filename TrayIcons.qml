@@ -127,7 +127,9 @@ Item {
     // Themed icon URLs the icon theme can't resolve would draw Qt's magenta checker.
     function usableIcon(src) {
         if (!src || !src.startsWith("image://icon/")) return src || ""
-        const name = src.slice(13).split("?")[0]
+        const [name, path] = src.slice(13).split("?path=")
+        // An icon from the app's own folder (IconThemePath)
+        if (path && Quickshell.iconPath(name, true) === "") return Quickshell.iconPath(path + "/" + name.split("/").pop(), true)
         return name.startsWith("/") || Quickshell.iconPath(name, true) !== "" ? src : ""
     }
     function iconFor(item) { return item ? usableIcon(item.icon) : "" }

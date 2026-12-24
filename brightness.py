@@ -11,14 +11,14 @@ and prints one JSON object per line:
 Needs no other program. Only the graphics card's own I2C buses are ever touched,
 and on those only the monitor's address. Monitors need the access described in
 udev/70-gentoolarp-shell-brightness.rules; laptop panels work without it.
+
+It never exits, so it stays small: only light modules (json, glob, subprocess and
+socket bring megabytes along), and the bar starts it with -I -S.
 """
+import _socket
 import fcntl
-import glob
-import json
 import os
-import selectors
-import socket
-import subprocess
+import select
 import sys
 import threading
 import time
@@ -31,8 +31,10 @@ out_lock = threading.Lock()
 
 
 def say(**message):
+    # only numbers and true/false in here
+    line = ", ".join('"%s": %s' % (k, str(v).lower()) for k, v in message.items())
     with out_lock:
-        print(json.dumps(message), flush=True)
+        print("{" + line + "}", flush=True)
 
 
 def read(*path):
@@ -41,6 +43,15 @@ def read(*path):
             return f.read().strip()
     except OSError:
         return ""
+
+
+def entries(*path):
+    """Full paths of what a directory holds."""
+    folder = os.path.join(*path)
+    try:
+        return [os.path.join(folder, name) for name in os.listdir(folder)]
+    except OSError:
+        return []
 
 
 class Backlight:
@@ -55,7 +66,7 @@ class Backlight:
         self.top = int(read(path, "max_brightness") or 0)
         if self.top <= 0:
             raise OSError("no range")
-        self.raw = int(read(path, "brightness"))
+        self.raw = self.next = int(read(path, "brightness"))
 
     def get(self):
         self.raw = int(read(self.path, "brightness"))
@@ -64,19 +75,25 @@ class Backlight:
     def moved(self):
         """True when the level is no longer the one we set."""
         value = read(self.path, "brightness")
-        return value != "" and int(value) != self.raw
+        return value != "" and int(value) not in (self.raw, self.next)
 
     def put(self, percent):
-        self.raw = max(1, round(percent * self.top / 100))
+        # the kernel tells of a change before the write returns, and maybe of an older one still
+        self.next = raw = max(1, round(percent * self.top / 100))
         try:
             with open(os.path.join(self.path, "brightness"), "w") as f:
-                f.write(str(self.raw))
+                f.write(str(raw))
         except PermissionError:
-            subprocess.run(
-                ["dbus-send", "--system", "--print-reply", "--dest=org.freedesktop.login1",
-                 "/org/freedesktop/login1/session/auto", "org.freedesktop.login1.Session.SetBrightness",
-                 "string:backlight", "string:" + self.name, "uint32:%d" % self.raw],
-                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=2, check=True)
+            import subprocess
+            try:
+                subprocess.run(
+                    ["dbus-send", "--system", "--print-reply", "--dest=org.freedesktop.login1",
+                     "/org/freedesktop/login1/session/auto", "org.freedesktop.login1.Session.SetBrightness",
+                     "string:backlight", "string:" + self.name, "uint32:%d" % raw],
+                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=2, check=True)
+            except subprocess.SubprocessError as error:
+                raise OSError(str(error))
+        self.raw = raw
 
 
 class Monitor:
@@ -124,7 +141,7 @@ class Monitor:
         if r[2] != 0x02 or r[3] != 0 or r[4] != LUMINANCE:
             raise OSError("no brightness control")
         self.top = (r[6] << 8 | r[7]) or 100
-        return round((r[8] << 8 | r[9]) * 100 / self.top)
+        return min(100, round((r[8] << 8 | r[9]) * 100 / self.top))
 
     def moved(self):
         return False
@@ -160,7 +177,7 @@ class Worker(threading.Thread):
             with self.wake:
                 while self.wish is None and not self.look and not self.stop:
                     self.wake.wait()
-                if self.stop:
+                if self.stop and self.wish is None:
                     return
                 wish, self.wish = self.wish, None
                 look, self.look = self.look and wish is None, False
@@ -171,9 +188,14 @@ class Worker(threading.Thread):
                 elif look:
                     self.level = self.screen.get()
                     self.on_read(self)
-            except (OSError, ValueError, subprocess.SubprocessError):
+            except (OSError, ValueError):
                 pass        # asleep or unplugged; the next hotplug sorts it out
             time.sleep(self.screen.pause)
+
+
+def ddcci(path):
+    """The ddcci kernel driver shows external monitors as backlights too."""
+    return os.path.basename(path).startswith("ddcci")
 
 
 def panels():
@@ -183,12 +205,13 @@ def panels():
         kind = read(path, "type")
         # a hybrid laptop's second card also has one, for a panel it isn't driving
         idle = read(path, "device", "enabled") == "disabled"
-        return idle, kinds.index(kind) if kind in kinds else 3, path
-    return sorted(glob.glob(SYSFS + "/class/backlight/*"), key=rank)
+        return ddcci(path), idle, kinds.index(kind) if kind in kinds else 3, path
+    return sorted(entries(SYSFS, "class/backlight"), key=rank)
 
 
 def graphics_buses():
-    for path in sorted(glob.glob(SYSFS + "/class/i2c-dev/i2c-*"), key=lambda p: int(p.rsplit("-", 1)[1])):
+    nodes = [p for p in entries(SYSFS, "class/i2c-dev") if os.path.basename(p).startswith("i2c-")]
+    for path in sorted(nodes, key=lambda p: int(p.rsplit("-", 1)[1])):
         parent = os.path.realpath(path)
         while len(parent) > 1:
             kind = read(parent, "class")
@@ -203,10 +226,11 @@ def find():
     screens, found, refused = [], {}, []
     lights = panels()
     for path in lights:
+        if screens and not ddcci(path):
+            continue        # the same panel again
         try:
             light = Backlight(path)
             screens.append((light, light.get()))
-            break
         except (OSError, ValueError):
             continue
 
@@ -219,8 +243,7 @@ def find():
         except OSError:
             pass
 
-    # the ddcci kernel driver already shows monitors as backlights
-    if not any(os.path.basename(p).startswith("ddcci") for p in lights):
+    if not any(ddcci(p) for p in lights):
         nodes = list(graphics_buses())
         probes = [threading.Thread(target=probe, args=(n,)) for n in nodes]
         for p in probes:
@@ -234,16 +257,25 @@ def find():
 class Service:
     def __init__(self):
         self.workers = []
+        self.most = 0
         self.scan()
 
     def scan(self):
         for w in self.workers:
             w.ask(stop=True)
+        for w in self.workers:
+            w.join(3)       # two at once on one cable garble each other
         screens, blocked = find()
         self.workers = [Worker(s, level, self.was_read) for s, level in screens]
         for w in self.workers:
             w.offset = w.level - self.workers[0].level
         say(displays=len(screens), level=self.workers[0].level if self.workers else 0, blocked=blocked)
+
+    def missing(self):
+        """True, once, when a screen that was here did not answer: it may still be waking up."""
+        fewer = len(self.workers) < self.most
+        self.most = len(self.workers)
+        return fewer
 
     def was_read(self, worker):
         if not self.workers:
@@ -251,7 +283,16 @@ class Service:
         first = self.workers[0]
         if worker is first:
             say(level=first.level, key=False)
+            for w in self.workers[1:]:
+                self.fit(w)
         else:
+            self.fit(worker)
+
+    def fit(self, worker):
+        """A new difference, unless it only looks different for having hit an end of the range."""
+        first = self.workers[0]
+        expected = max(worker.screen.lowest, min(100, first.level + worker.offset))
+        if abs(worker.level - expected) > 1:
             worker.offset = worker.level - first.level
 
     def set(self, percent):
@@ -260,30 +301,35 @@ class Service:
 
     def light_changed(self, key):
         for w in self.workers:
-            if w.screen.moved():
+            try:
+                if not w.screen.moved():
+                    continue
                 w.level = w.screen.get()
-                if w is self.workers[0]:
-                    say(level=w.level, key=key)
+            except (OSError, ValueError):
+                continue        # just went away
+            if w is self.workers[0]:
+                say(level=w.level, key=key)
 
 
 def main():
     service = Service()
+    service.missing()
     if "--once" in sys.argv:
         return
-    events = selectors.DefaultSelector()
-    events.register(0, selectors.EVENT_READ, "commands")
+    events = select.poll()
+    events.register(0, select.POLLIN)
     try:
         # the kernel's own announcements: backlight changes and monitors coming and going
-        news = socket.socket(socket.AF_NETLINK, socket.SOCK_DGRAM, 15)
+        news = _socket.socket(_socket.AF_NETLINK, _socket.SOCK_DGRAM | _socket.SOCK_CLOEXEC, 15)
         news.bind((0, 1))
-        events.register(news, selectors.EVENT_READ, "news")
+        events.register(news.fileno(), select.POLLIN)
     except OSError:
         news = None
     pending, rescan = b"", None
     while True:
-        wait = None if rescan is None else max(0, rescan - time.monotonic())
-        for key, _ in events.select(wait):
-            if key.data == "commands":
+        wait = None if rescan is None else max(0, rescan - time.monotonic()) * 1000
+        for fd, _ in events.poll(wait):
+            if fd == 0:
                 data = os.read(0, 4096)
                 if not data:
                     return
@@ -309,6 +355,8 @@ def main():
         if rescan is not None and time.monotonic() >= rescan:
             rescan = None
             service.scan()
+            if service.missing():
+                rescan = time.monotonic() + 10
 
 
 if __name__ == "__main__":

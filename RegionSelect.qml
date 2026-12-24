@@ -24,6 +24,7 @@ Scope {
     property bool pressing: false        // a selection is being held on some monitor
     signal captured(string path)
     signal dropSelection()               // Esc mid-selection: back to just after the shot
+    signal takeHover()                   // Enter: the keyboard may be on another monitor than the pointer
 
     readonly property color base: Theme.colors.barAccent ?? "#ffffff"
     readonly property color accent: Qt.hsla(base.hslHue, base.hslSaturation, Math.max(base.hslLightness, 0.6), 1)
@@ -65,6 +66,14 @@ Scope {
         repeat: true
         onTriggered: if (!sel.hold) stop()
     }
+    // No still came up on any monitor (grim failed, the disk is full, the monitor went
+    // away): without a window there is no Esc either, so give up by itself.
+    property int lit: 0
+    Timer {
+        interval: 3000
+        running: sel.active && sel.lit === 0
+        onTriggered: sel.cancel()
+    }
 
     FileView {
         id: info
@@ -87,7 +96,11 @@ Scope {
         monitors = data.monitors
         clients = data.clients
         const c = cursor = data.cursor
-        const m = monitors.find(m => c.x >= m.x && c.y >= m.y && c.x < m.x + m.width / m.scale && c.y < m.y + m.height / m.scale)
+        const m = monitors.find(m => {
+            const turned = m.transform % 2 === 1    // Hyprland gives the size before rotation
+            return c.x >= m.x && c.y >= m.y && c.x < m.x + (turned ? m.height : m.width) / m.scale
+                && c.y < m.y + (turned ? m.width : m.height) / m.scale
+        })
         hotScreen = m ? m.name : ""
         active = true
         settled = false
@@ -116,7 +129,7 @@ Scope {
         const out = prefix.replace(/freeze-([^/]*)$/, "shot-$1") + ".ppm"
         const geometry = rect.width + "x" + rect.height + "+" + rect.x + "+" + rect.y
         crop.out = out
-        crop.command = ["sh", "-c", 'magick "$1-$2.ppm" -crop "$3" +repage "$4" && rm -f "$1"-*.ppm "$1".json',
+        crop.command = ["sh", "-c", 'magick "$1-$2.ppm" -crop "$3" +repage "$4"; s=$?; rm -f "$1"-*.ppm "$1".json; [ $s -eq 0 ] || rm -f "$4"; exit $s',
                         "sh", prefix, name, geometry, out]
         crop.running = true
     }
@@ -161,7 +174,17 @@ Scope {
 
             // Lift off once the still is up; the still can land before or after the picker starts.
             readonly property bool live: ready && sel.active && mon !== null
-            onLiveChanged: if (live) {
+            property bool counted: false
+            function count(on) {
+                if (counted === on) return
+                counted = on
+                sel.lit += on ? 1 : -1
+            }
+            Component.onDestruction: count(false)
+            onLiveChanged: count(live), live && begin()
+            function begin() {
+                held = false            // a press cut off by the end of the last pick
+                dragging = false
                 pointer = initialPointer()
                 hover = windowAt(pointer)
                 snapBox()
@@ -206,6 +229,7 @@ Scope {
             // The box glides back to the hover pick; the rest of this press does nothing.
             Connections {
                 target: sel
+                function onTakeHover() { if (win.hot) win.take(win.hover) }
                 function onDropSelection() {
                     if (!win.held) return
                     win.held = false
@@ -218,10 +242,10 @@ Scope {
                 bx.snap(); by.snap(); bw.snap(); bh.snap()
             }
             function take(r) {
-                // Round outwards to whole still pixels.
-                const x0 = Math.max(0, Math.floor(r.x * ratio)), y0 = Math.max(0, Math.floor(r.y * ratio))
-                const x1 = Math.min(still.implicitWidth, Math.ceil((r.x + r.width) * ratio))
-                const y1 = Math.min(still.implicitHeight, Math.ceil((r.y + r.height) * ratio))
+                // Round outwards to whole still pixels (110 * 1.1 is a hair over 121).
+                const x0 = Math.max(0, Math.floor(r.x * ratio + 0.01)), y0 = Math.max(0, Math.floor(r.y * ratio + 0.01))
+                const x1 = Math.min(still.implicitWidth, Math.ceil((r.x + r.width) * ratio - 0.01))
+                const y1 = Math.min(still.implicitHeight, Math.ceil((r.y + r.height) * ratio - 0.01))
                 if (x1 - x0 < 2 || y1 - y0 < 2) return
                 sel.finish(modelData.name, Qt.rect(x0, y0, x1 - x0, y1 - y0))
             }
@@ -357,7 +381,7 @@ Scope {
                     if (mouse.button !== Qt.LeftButton || !win.held) return
                     win.held = false
                     sel.pressing = false
-                    win.take(win.box)
+                    win.take(win.dragging ? win.dragRect : win.hover)
                     win.dragging = false
                 }
             }
@@ -369,7 +393,7 @@ Scope {
                     event.accepted = true
                     switch (event.key) {
                     case Qt.Key_Escape: sel.pressing ? sel.dropSelection() : sel.cancel(); break
-                    case Qt.Key_Return: case Qt.Key_Enter: case Qt.Key_Space: win.take(win.hover); break
+                    case Qt.Key_Return: case Qt.Key_Enter: case Qt.Key_Space: sel.takeHover(); if (sel.active) win.take(win.hover); break
                     default: event.accepted = false
                     }
                 }

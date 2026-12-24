@@ -10,6 +10,7 @@
 #                --use=PACKAGE=FLAG for one that has to be built with something;
 #                --lean to leave out what they only recommend, where the distribution has that
 set -eu
+umask 022
 PATH=/usr/sbin:/usr/bin:/sbin:/bin:/usr/host/bin
 export PATH
 [ "$(id -u)" = 0 ] || { echo "needs root" >&2; exit 1; }
@@ -40,7 +41,10 @@ if [ "${1:-}" = packages ]; then
 	[ $# -gt 0 ] || exit 1
 	for p; do
 		case $p in
-		-* | *[!a-zA-Z0-9/_.+-]*) echo "not a package: $p" >&2; exit 1 ;;
+		# only by category and name: Portage would also take a file, Paludis a repository
+		-* | *[!a-zA-Z0-9/_.+-]* | /* | .* | */*/* | *.ebuild | *.tbz2 | *.xpak | *.tar | repository/*) echo "not a package: $p" >&2; exit 1 ;;
+		*/*) ;;
+		*) echo "not a package: $p" >&2; exit 1 ;;
 		esac
 	done
 	distro=$(. /etc/os-release; echo "$ID ${ID_LIKE:-}")
@@ -50,7 +54,10 @@ if [ "${1:-}" = packages ]; then
 		remember() {
 			line="${2%=*} ${2##*=}" file=/etc/portage/$1
 			[ -f "$file" ] || { mkdir -p "$file"; file=$file/gentoolarp-shell; }
-			grep -qsxF "$line" "$file" || echo "$line" >>"$file"
+			grep -qsxF "$line" "$file" && return
+			# the last line may not have ended
+			[ -z "$(tail -c 1 "$file" 2>/dev/null)" ] || echo >>"$file"
+			echo "$line" >>"$file"
 		}
 		for t in $terms; do remember package.license "$t"; done
 		for u in $uses; do remember package.use "$u"; done

@@ -1,5 +1,5 @@
 diff --git a/hypr/canvas.lua b/hypr/canvas.lua
-index f5a02e1..9da0940 100644
+index f5a02e1..fad70c5 100644
 --- a/hypr/canvas.lua
 +++ b/hypr/canvas.lua
 @@ -59,6 +59,7 @@ load_plugin("canvaszoom", {
@@ -10,6 +10,13 @@ index f5a02e1..9da0940 100644
      pan_smooth     = pick(cz.pan_smooth, true),
      toggle_handoff = pick(cz.toggle_handoff, true),
      blur_fix       = pick(cz.blur_fix, true),
+@@ -167,5 +168,5 @@ end
+ -- Daemon (one instance per session) + plugin rebuild after Hyprland updates
+ hl.on("hyprland.start", function()
+     hl.exec_cmd("bash " .. q(ROOT .. "/plugins/rebuild.sh") .. " --if-needed --load")
+-    hl.exec_cmd(py("infinite_desktop_core.py") .. ' > "$XDG_RUNTIME_DIR/infinite-canvas.log" 2>&1')
++    hl.exec_cmd("exec " .. py("infinite_desktop_core.py") .. ' > "$XDG_RUNTIME_DIR/infinite-canvas.log" 2>&1')
+ end)
 diff --git a/install.sh b/install.sh
 index 09f2cda..7878819 100755
 --- a/install.sh
@@ -23,7 +30,7 @@ index 09f2cda..7878819 100755
  
  say "building plugins (a minute or two)"
 diff --git a/plugins/canvaszoom/main.cpp b/plugins/canvaszoom/main.cpp
-index 41aae72..e706307 100644
+index 41aae72..df5c2f4 100644
 --- a/plugins/canvaszoom/main.cpp
 +++ b/plugins/canvaszoom/main.cpp
 @@ -2,6 +2,7 @@
@@ -34,7 +41,7 @@ index 41aae72..e706307 100644
  #include <hyprland/src/render/Renderer.hpp>
  #include <hyprland/src/render/scene/SceneSelection.hpp>
  #include <hyprland/src/desktop/state/WindowState.hpp>
-@@ -39,6 +40,7 @@
+@@ -39,11 +40,15 @@
  #include <sys/un.h>
  #include <sys/stat.h>
  #include <algorithm>
@@ -42,7 +49,85 @@ index 41aae72..e706307 100644
  #include <chrono>
  #include <cmath>
  #include <format>
-@@ -1001,6 +1003,19 @@ static bool hkShouldRender(void* thisptr, PHLWINDOW w, PHLMONITOR m) {
++#include <functional>
+ #include <sstream>
+ #include <unordered_map>
++#include <utility>
++#include <vector>
+ 
+ using namespace Hyprutils::Math;
+ 
+@@ -200,6 +205,24 @@ static PHLMONITORREF g_clickMon;
+ static unsigned long g_cntRender = 0, g_cntRenderZoomed = 0; // diagnostics (canvaszoom get)
+ static unsigned long g_cntShould = 0, g_cntDamage = 0, g_cntCoords = 0, g_cntHit = 0;
+ 
++// doLater of this plugin only: what is still waiting must go with it, or Hyprland runs unmapped code after an unload
++static std::vector<std::function<void()>> g_later;
++static wl_event_source*                   g_laterSource = nullptr;
++static void later(std::function<void()> fn) {
++    g_later.push_back(std::move(fn));
++    if (g_laterSource)
++        return;
++    g_laterSource = wl_event_loop_add_idle(
++        g_pCompositor->m_wlEventLoop,
++        [](void*) {
++            g_laterSource  = nullptr;
++            const auto FNS = std::exchange(g_later, {});
++            for (auto const& f : FNS)
++                f();
++        },
++        nullptr);
++}
++
+ static Vector2D rawCursor() {
+     return Pointer::mgr()->position();
+ }
+@@ -471,7 +494,7 @@ static void advance(const PHLMONITOR& m, SZoom& s) {
+     } else if (!s.bakePending) {
+         s.bakePending  = true;
+         const auto id  = m->m_id;
+-        g_pEventLoopManager->doLater([id] { bake(id); });
++        later([id] { bake(id); });
+     }
+ }
+ 
+@@ -669,7 +692,7 @@ static void maybeTiledReset(const PHLMONITOR& mon) {
+             // drop a pan still gliding after the layout toggle
+             if (auto pp = g_pan.find(mon->m_id); pp != g_pan.end() && pp->second.active)
+                 pp->second = {};
+-            g_pEventLoopManager->doLater([tiled, n = ws->addressableName()] { traceStart(std::format("ws {} {}", n, tiled ? "floating -> tiled" : "tiled -> floating")); });
++            later([tiled, n = ws->addressableName()] { traceStart(std::format("ws {} {}", n, tiled ? "floating -> tiled" : "tiled -> floating")); });
+         }
+         g_wasTiled[mon->m_id] = tiled;
+     }
+@@ -684,7 +707,7 @@ static void maybeTiledReset(const PHLMONITOR& mon) {
+         if (!s.bakePending) {
+             s.bakePending = true;
+             const auto id = mon->m_id;
+-            g_pEventLoopManager->doLater([id] { bake(id); });
++            later([id] { bake(id); });
+         }
+     }
+ 
+@@ -699,7 +722,7 @@ static void maybeTiledReset(const PHLMONITOR& mon) {
+         s.tiledReset   = true;
+         const auto id  = mon->m_id;
+         const auto wid = ws->addressableName();
+-        g_pEventLoopManager->doLater([id, wid, sameWs] {
++        later([id, wid, sameWs] {
+             auto m = monitorById(id);
+             auto& st = g_zoom[id];
+             st.tiledReset = false;
+@@ -744,7 +767,7 @@ static void maybeTiledReset(const PHLMONITOR& mon) {
+         return;
+     s.tiledReset  = true;
+     const auto id = mon->m_id;
+-    g_pEventLoopManager->doLater([id, sameWs] {
++    later([id, sameWs] {
+         auto m = monitorById(id);
+         auto& st = g_zoom[id];
+         st.tiledReset = false;
+@@ -1001,6 +1024,19 @@ static bool hkShouldRender(void* thisptr, PHLWINDOW w, PHLMONITOR m) {
  static bool g_fullDamage = false; // canvaszoom config fulldamage 1 -> old behaviour
  static bool g_eatWheel   = true;  // canvaszoom config eatwheel 0/1: swallow the zoom wheel
  static Input::ModifierMask g_wheelMods{Input::HL_MODIFIER_META}; // plugin:canvaszoom:wheel_mods
@@ -62,7 +147,25 @@ index 41aae72..e706307 100644
  
  template <typename F>
  static void forZoomed(F&& f) {
-@@ -1314,6 +1329,8 @@ static std::string cmdHandler(const std::string& full) {
+@@ -1186,7 +1222,7 @@ static bool hkDragEnd(void* thisptr) {
+         if (st.bakeAfterDrag && !st.bakePending) {
+             st.bakePending = true;
+             const auto mid = id;
+-            g_pEventLoopManager->doLater([mid] { bake(mid); });
++            later([mid] { bake(mid); });
+         }
+     }
+     return wasActive;
+@@ -1288,7 +1324,7 @@ static void zoomTo(const PHLMONITOR& m, double target, std::optional<Vector2D> a
+     if (!s.animating && !s.bakePending) {
+         s.bakePending = true;
+         const auto id = m->m_id;
+-        g_pEventLoopManager->doLater([id] { bake(id); });
++        later([id] { bake(id); });
+     }
+     g_pHyprRenderer->damageMonitor(m);
+ }
+@@ -1314,6 +1350,8 @@ static std::string cmdHandler(const std::string& full) {
      };
  
      try {
@@ -71,7 +174,13 @@ index 41aae72..e706307 100644
          if (a[1] == "hooks") {
              std::string r = std::format("all {} calls: render {} should {} damage {} coords {} hit {}\n", g_cntAll, g_cntRender, g_cntShould, g_cntDamage, g_cntCoords, g_cntHit);
              for (auto& l : g_hookInfo)
-@@ -1453,10 +1470,7 @@ static CFunctionHook* hookFn(const std::string& name, const std::string& mustCon
+@@ -1448,15 +1486,12 @@ static std::string cmdHandler(const std::string& full) {
+ 
+ // ── Init ──
+ static CFunctionHook* hookFn(const std::string& name, const std::string& mustContain, void* dst) {
+-    for (auto const& f : HyprlandAPI::findFunctionsByName(PHANDLE, name)) {
++    for (auto const& f : hookfix::find(name)) {
+         // exact name: "renderWorkspaceWindows" must not match "renderWorkspaceWindowsFullscreen"
          if (f.demangled.find("::" + name + "(") == std::string::npos || f.demangled.find(mustContain) == std::string::npos)
              continue;
          g_hookInfo.push_back(std::format("{} @ {} -> {}", name, f.address, f.demangled.substr(0, 160)));
@@ -83,7 +192,7 @@ index 41aae72..e706307 100644
      }
      throw std::runtime_error("canvaszoom: symbol not found: " + name + " / " + mustContain);
  }
-@@ -1475,6 +1489,8 @@ static void onAxis(IPointer::SAxisEvent e, Event::SCallbackInfo& info) {
+@@ -1475,6 +1510,8 @@ static void onAxis(IPointer::SAxisEvent e, Event::SCallbackInfo& info) {
          return;
      if (relevantMods(g_pInputManager->getModsFromAllKBs()) != g_wheelMods)
          return;
@@ -92,7 +201,7 @@ index 41aae72..e706307 100644
      info.cancelled = true; // the daemon zooms; the window under the cursor must not scroll
  }
  
-@@ -1514,7 +1530,7 @@ APICALL EXPORT std::string PLUGIN_API_VERSION() {
+@@ -1514,7 +1551,7 @@ APICALL EXPORT std::string PLUGIN_API_VERSION() {
  struct SCfgVars {
      SP<Config::Values::CFloatValue> step, minZoom, maxZoom, speed, tiledSpeed, panStiffness, panDamping;
      SP<Config::Values::CBoolValue>  eatWheel, panSmooth, toggleHandoff, blurFix, fullDamage;
@@ -101,7 +210,7 @@ index 41aae72..e706307 100644
  };
  static SCfgVars                                g_cfg;
  static Hyprutils::Signal::CHyprSignalListener g_reloadListener;
-@@ -1533,12 +1549,13 @@ static void registerConfig() {
+@@ -1533,12 +1570,13 @@ static void registerConfig() {
      g_cfg.panDamping    = f("plugin:canvaszoom:pan_damping", "Canvas pan spring damping", 16.0, 1.0, 200.0);
      g_cfg.eatWheel      = b("plugin:canvaszoom:eat_wheel", "The zoom wheel does not scroll the window under the cursor", true);
      g_cfg.wheelMods     = makeShared<CStringValue>("plugin:canvaszoom:wheel_mods", "Modifiers of the zoom wheel (bind syntax)", "SUPER");
@@ -116,7 +225,7 @@ index 41aae72..e706307 100644
          HyprlandAPI::addConfigValueV2(PHANDLE, v);
  }
  
-@@ -1552,6 +1569,14 @@ static void applyConfig() {
+@@ -1552,6 +1590,14 @@ static void applyConfig() {
      g_panDamping    = g_cfg.panDamping->value();
      g_eatWheel      = g_cfg.eatWheel->value();
      g_wheelMods     = relevantMods(Keybinds::modMaskFromString(g_cfg.wheelMods->value()));
@@ -131,12 +240,23 @@ index 41aae72..e706307 100644
      g_panSmooth     = g_cfg.panSmooth->value();
      g_toggleHandoff = g_cfg.toggleHandoff->value();
      g_blurFix       = g_cfg.blurFix->value();
+@@ -1618,6 +1664,10 @@ APICALL EXPORT void PLUGIN_EXIT() {
+         s.animating = false;
+         bake(id);
+     }
++    if (g_laterSource)
++        wl_event_source_remove(g_laterSource);
++    g_laterSource = nullptr;
++    g_later.clear();
+     if (g_panTimer)
+         wl_event_source_remove(g_panTimer);
+     if (g_traceTimer)
 diff --git a/plugins/hookfix.hpp b/plugins/hookfix.hpp
 new file mode 100644
-index 0000000..27e1a0c
+index 0000000..c7054a7
 --- /dev/null
 +++ b/plugins/hookfix.hpp
-@@ -0,0 +1,227 @@
+@@ -0,0 +1,300 @@
 +#pragma once
 +// Safe function hooks for Hyprland builds whose prologues contain AVX code (e.g. Gentoo -march=znver5).
 +//
@@ -154,14 +274,87 @@ index 0000000..27e1a0c
 +//     fails to load with an error instead of crashing the compositor
 +#include <algorithm>
 +#include <climits>
++#include <cstdlib>
 +#include <cstdint>
 +#include <cstring>
++#include <cxxabi.h>
++#include <dlfcn.h>
++#include <elf.h>
++#include <link.h>
 +#include <stdexcept>
 +#include <string>
++#include <vector>
 +#include <hyprland/src/plugins/PluginAPI.hpp>
 +#include <hyprland/src/plugins/HookSystem.hpp>
 +
 +namespace hookfix {
++
++// HyprlandAPI::findFunctionsByName keeps the output of two `nm` runs in memory for good (and needs nm):
++// read the same table, the exported symbols of the running Hyprland, where it already is
++struct SMatch {
++    void*       address = nullptr;
++    std::string demangled;
++};
++
++inline std::vector<SMatch> find(const std::string& name) {
++    struct STable {
++        ElfW(Addr)       base = 0;
++        const ElfW(Sym)* sym  = nullptr;
++        const char*      str  = nullptr;
++        const uint32_t*  hash = nullptr;
++    } t;
++    dl_iterate_phdr(
++        [](dl_phdr_info* info, size_t, void* data) {
++            auto& t = *static_cast<STable*>(data);
++            t.base  = info->dlpi_addr;
++            for (int i = 0; i < info->dlpi_phnum; ++i) {
++                if (info->dlpi_phdr[i].p_type != PT_DYNAMIC)
++                    continue;
++                for (auto* d = reinterpret_cast<const ElfW(Dyn)*>(t.base + info->dlpi_phdr[i].p_vaddr); d->d_tag != DT_NULL; ++d) {
++                    // glibc has these relocated already, musl leaves them as they are in the file
++                    const ElfW(Addr) P = d->d_un.d_ptr < t.base ? t.base + d->d_un.d_ptr : d->d_un.d_ptr;
++                    if (d->d_tag == DT_SYMTAB)
++                        t.sym = reinterpret_cast<const ElfW(Sym)*>(P);
++                    else if (d->d_tag == DT_STRTAB)
++                        t.str = reinterpret_cast<const char*>(P);
++                    else if (d->d_tag == DT_GNU_HASH)
++                        t.hash = reinterpret_cast<const uint32_t*>(P);
++                }
++            }
++            return 1; // the first one is the program itself
++        },
++        &t);
++
++    std::vector<SMatch> found;
++    if (!t.sym || !t.str || !t.hash)
++        return found;
++
++    // the exported symbols, bucket after bucket; the lowest bit of a hash marks the last one of its bucket
++    const uint32_t  BUCKETS = t.hash[0], FIRST = t.hash[1];
++    const uint32_t* bucket  = t.hash + 4 + t.hash[2] * (sizeof(ElfW(Addr)) / 4);
++    const uint32_t* chain   = bucket + BUCKETS;
++    std::vector<const char*> names;
++    for (uint32_t b = 0; b < BUCKETS; ++b) {
++        for (uint32_t i = bucket[b]; i >= FIRST; ++i) {
++            if (const char* n = t.str + t.sym[i].st_name; ELF64_ST_TYPE(t.sym[i].st_info) == STT_FUNC && std::strstr(n, name.c_str()))
++                names.push_back(n);
++            if (chain[i - FIRST] & 1)
++                break;
++        }
++    }
++    std::sort(names.begin(), names.end(), [](const char* a, const char* b) { return std::strcmp(a, b) < 0; });
++
++    for (const char* n : names) {
++        void* address = dlsym(RTLD_DEFAULT, n);
++        if (!address)
++            continue;
++        int   status = 0;
++        char* plain  = abi::__cxa_demangle(n, nullptr, nullptr, &status);
++        found.push_back({address, plain ? plain : n});
++        std::free(plain);
++    }
++    return found;
++}
 +
 +struct SIns {
 +    size_t len    = 0; // 0 = unknown
@@ -365,7 +558,7 @@ index 0000000..27e1a0c
 +
 +} // namespace hookfix
 diff --git a/plugins/livedrag/main.cpp b/plugins/livedrag/main.cpp
-index dba7d4d..7f3054d 100644
+index dba7d4d..c834835 100644
 --- a/plugins/livedrag/main.cpp
 +++ b/plugins/livedrag/main.cpp
 @@ -29,6 +29,7 @@
@@ -376,8 +569,12 @@ index dba7d4d..7f3054d 100644
  
  using namespace Layout;
  using namespace Layout::Tiled;
-@@ -440,10 +441,7 @@ static CFunctionHook* hookFn(const std::string& name, const std::string& mustCon
-     for (auto const& f : HyprlandAPI::findFunctionsByName(PHANDLE, name)) {
+@@ -437,13 +438,10 @@ static void hkDwindleMoved(CDwindleAlgorithm* self, SP<ITarget> target, std::opt
+ }
+ 
+ static CFunctionHook* hookFn(const std::string& name, const std::string& mustContain, void* dst) {
+-    for (auto const& f : HyprlandAPI::findFunctionsByName(PHANDLE, name)) {
++    for (auto const& f : hookfix::find(name)) {
          if (f.demangled.find("::" + name + "(") == std::string::npos || f.demangled.find(mustContain) == std::string::npos)
              continue;
 -        auto h = HyprlandAPI::createFunctionHook(PHANDLE, f.address, dst);
@@ -389,7 +586,7 @@ index dba7d4d..7f3054d 100644
      throw std::runtime_error("livedrag: symbol not found: " + name + " / " + mustContain);
  }
 diff --git a/plugins/touchcanvas/main.cpp b/plugins/touchcanvas/main.cpp
-index 9449c4e..93e74f7 100644
+index 9449c4e..3726495 100644
 --- a/plugins/touchcanvas/main.cpp
 +++ b/plugins/touchcanvas/main.cpp
 @@ -28,6 +28,7 @@
@@ -400,8 +597,12 @@ index 9449c4e..93e74f7 100644
  #include <hyprland/src/plugins/PluginAPI.hpp>
  #include <hyprland/src/render/Renderer.hpp>
  #include <hyprland/src/render/pass/RectPassElement.hpp>
-@@ -442,10 +443,7 @@ static CFunctionHook* hookFn(const std::string& name, const std::string& mustCon
-     for (auto const& f : HyprlandAPI::findFunctionsByName(PHANDLE, name)) {
+@@ -439,13 +440,10 @@ static std::string cmdHandler(const std::string& full) {
+ }
+ 
+ static CFunctionHook* hookFn(const std::string& name, const std::string& mustContain, void* dst) {
+-    for (auto const& f : HyprlandAPI::findFunctionsByName(PHANDLE, name)) {
++    for (auto const& f : hookfix::find(name)) {
          if (f.demangled.find("::" + name + "(") == std::string::npos || f.demangled.find(mustContain) == std::string::npos)
              continue;
 -        auto h = HyprlandAPI::createFunctionHook(PHANDLE, f.address, dst);

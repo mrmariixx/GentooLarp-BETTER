@@ -16,7 +16,7 @@ inside() {      # the programs that run in it, and no others
 		[ -O "$p" ] && tr '\0' '\n' 2>/dev/null <"$p/environ" | grep -qxF "XDG_RUNTIME_DIR=$run" && echo "${p#/proc/}"
 	done 2>/dev/null
 }
-free_keys() { hyprctl dispatch 'hl.dsp.submap("reset")' >/dev/null; }
+free_keys() { [ "$(hyprctl submap 2>/dev/null)" != trysetup ] || hyprctl dispatch 'hl.dsp.submap("reset")' >/dev/null; }
 stop() {
 	free_keys
 	for signal in TERM KILL; do

@@ -18,14 +18,22 @@ await() {
 		tenths=$((tenths - 1))
 	done
 }
-# hyprland.lua may be about to start it in a way of its own
-if grep -qsE '^[^-]*(pipewire|wireplumber)' "${XDG_CONFIG_HOME:-$HOME/.config}"/hypr/*.lua; then await 20; fi
+# hyprland.lua may be about to start it in a way of its own (gentoo-pipewire-launcher, for one)
+own=0
+if grep -hsvE '^[[:space:]]*--' "${XDG_CONFIG_HOME:-$HOME/.config}"/hypr/*.lua | grep -qE 'pipewire|wireplumber'; then
+	own=2
+	await 20
+fi
 if ! running pipewire; then
 	setsid pipewire >/dev/null 2>&1 &
 	await 30
 	# PipeWire can be set up to start the other two itself
 	sleep 0.3
 fi
-for name in wireplumber pipewire-pulse; do
-	running "$name" || { setsid "$name" >/dev/null 2>&1 & }
-done
+(
+	# that way may take a second to get to these two, and a second session manager fights the first
+	sleep "$own"
+	running wireplumber || setsid wireplumber >/dev/null 2>&1 &
+	# (it can also run as "pipewire -c pipewire-pulse.conf")
+	running pipewire-pulse || grep -qs 'pipewire-puls[e]' /proc/[0-9]*/cmdline || setsid pipewire-pulse >/dev/null 2>&1 &
+) >/dev/null 2>&1 &

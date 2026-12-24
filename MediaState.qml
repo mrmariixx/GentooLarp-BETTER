@@ -9,6 +9,9 @@ import Quickshell.Services.Mpris
 Scope {
     id: root
 
+    // Whether the position is on show; hidden, nothing needs to keep it going.
+    property bool watched: true
+
     // The player that is playing, or else the one that played last, so pausing
     // does not make the controller jump to another player.
     readonly property var playingPlayer: Mpris.players.values.find(p => p.isPlaying) ?? null
@@ -53,28 +56,39 @@ Scope {
         : (mpdState === "paused" && !playingPlayer && (mpdLast || !player))
     readonly property bool active: useMpd || player !== null
     readonly property bool playing: useMpd ? mpdState === "playing" : (player?.isPlaying ?? false)
-    readonly property string title: useMpd ? mpdTitle : (player?.trackTitle || player?.identity || "")
-    readonly property string artist: useMpd ? mpdArtist : (player?.trackArtist ?? "")
-    readonly property string art: useMpd ? mpdArt : (player?.trackArtUrl ?? "")
-    readonly property real length: useMpd ? mpdTotal : (player && player.lengthSupported ? Math.max(0, player.length) : 0)
-    readonly property real position: useMpd ? mpdElapsed : (player && player.positionSupported ? Math.max(0, player.position) : 0)
+    readonly property string title: oneLine(useMpd ? mpdTitle : (player?.trackTitle || player?.identity || ""))
+    readonly property string artist: oneLine(useMpd ? mpdArtist : (player?.trackArtist ?? ""))
+    readonly property string art: useMpd ? mpdArt : picture(player?.trackArtUrl ?? "")
+    // (browsers give a live stream the largest number there is)
+    readonly property real length: useMpd ? mpdTotal
+        : (player && player.lengthSupported && player.length > 0 && player.length < 1e7 ? player.length : 0)
+    readonly property real position: useMpd ? mpdElapsed : (player ? positionOf(player) : 0)
     readonly property real progress: length > 0 ? Math.max(0, Math.min(1, position / length)) : 0
     readonly property bool canSeek: length > 0 && (useMpd || (player?.canSeek ?? false))
+
+    function positionOf(p) {
+        const at = p.positionSupported ? Math.max(0, p.position) : 0
+        return length > 0 ? Math.min(length, at) : at
+    }
+    function oneLine(text) { return text.replace(/[\r\n\u2028\u2029]+/g, " ") }
+    // Any program can name a picture: only files, web pictures and inline ones.
+    function picture(url) {
+        if (url.startsWith("/")) return "file://" + url
+        return /^(file|https?|data):/i.test(url) ? url : ""
+    }
 
     // Play/pause with a quick volume fade (~180ms out, ~220ms in), so the
     // music never cuts in or out abruptly. Only the player's own volume moves,
     // never the system's.
     function toggle() {
+        if (!useMpd && (fade.running || !player?.canTogglePlaying)) return
         if (playing) {
             stopping = true
             stoppingTimeout.restart()
         }
         if (useMpd) Quickshell.execDetached(["sh", "-c", mpdFadeScript, "fade"])
-        else if (player?.canTogglePlaying) {
-            if (fade.running) return
-            if (player.volumeSupported && player.canControl && player.volume > 0) fade.begin(player)
-            else player.togglePlaying()
-        }
+        else if (player.volumeSupported && player.canControl && player.volume > 0) fade.begin(player)
+        else player.togglePlaying()
     }
     // Set from the moment pause is pressed until the player reports it, so the
     // equalizer can start falling while the fade-out still plays.
@@ -136,6 +150,8 @@ Scope {
             target.volume = base
         }
     }
+    // A reload mid-fade must not leave the player quiet.
+    Component.onDestruction: if (fade.running && fade.target && Mpris.players.values.includes(fade.target)) fade.target.volume = fade.base
     function next() {
         if (useMpd) Quickshell.execDetached(["mpc", "-q", "next"])
         else if (player?.canGoNext) player.next()
@@ -150,12 +166,14 @@ Scope {
         const target = Math.max(0, Math.min(length - 0.5, fraction * length))
         if (useMpd) {
             mpdElapsed = target
+            mpdAsked = Date.now()
             Quickshell.execDetached(["mpc", "-q", "seek", String(Math.round(target))])
         } else {
             player.position = target
         }
     }
     function seekBy(seconds) {
+        refresh()       // the position is up to a second old
         if (length > 0) seekTo((position + seconds) / length)
     }
 
@@ -170,18 +188,31 @@ Scope {
         return h > 0 ? h + ":" + pad(m) + ":" + pad(s % 60) : m + ":" + pad(s % 60)
     }
 
+    // Bring the position up to date now.
+    property double mpdAsked: 0         // when mpdElapsed was right
+    function refresh() {
+        if (!useMpd) player?.positionChanged()
+        else if (playing) {
+            const passed = Math.floor((Date.now() - mpdAsked) / 1000)
+            if (passed < 1) return
+            mpdElapsed = mpdTotal > 0 ? Math.min(mpdTotal, mpdElapsed + passed) : mpdElapsed + passed
+            mpdAsked += passed * 1000
+        }
+    }
+
     Process {
         id: mpdQuery
         running: true
-        command: ["sh", "-c", "mpc status '%state%\\n%currenttime%\\n%totaltime%' 2>/dev/null && mpc current -f '[[%title%]|[%file%]]\\n%artist%\\n%file%'"]
+        command: ["sh", "-c", "mpc status '%state%\\n%currenttime%\\n%totaltime%' 2>/dev/null && mpc current -f '%title%\\n%artist%\\n%file%'"]
         stdout: StdioCollector {
             onStreamFinished: {
                 const lines = text.split("\n")
                 const state = lines[0].trim()
                 root.mpdState = state === "playing" || state === "paused" ? state : ""
                 root.mpdElapsed = root.seconds(lines[1] ?? "")
+                root.mpdAsked = Date.now()
                 root.mpdTotal = root.seconds(lines[2] ?? "")
-                root.mpdTitle = (lines[3] ?? "").replace(/^.*\//, "")
+                root.mpdTitle = lines[3] || (lines[5] ?? "").replace(/^.*\//, "")
                 root.mpdArtist = lines[4] ?? ""
                 const file = lines[5] ?? ""
                 if (file !== root.mpdFile) {
@@ -193,15 +224,36 @@ Scope {
         }
     }
     Process {
+        id: mpdEvents
+        property double since: 0
         running: true
         command: ["mpc", "idleloop", "player"]
         stdout: SplitParser { onRead: mpdQuery.running = true }
+        onStarted: since = Date.now()
+        // mpd stopped, or isn't up yet: look again later, and whenever the player is opened.
+        onExited: {
+            const lost = Date.now() - since > 5000
+            if (lost) mpdQuery.running = true
+            mpdAgain.interval = lost ? 3000 : 60000
+            mpdAgain.start()
+        }
+    }
+    Timer {
+        id: mpdAgain
+        onTriggered: {
+            mpdEvents.running = true
+            mpdQuery.running = true
+        }
+    }
+    onWatchedChanged: if (watched && mpdAgain.running) {
+        mpdAgain.stop()
+        mpdAgain.triggered()
     }
     // Positions are not pushed by either source, so tick them while playing.
     Timer {
         interval: 1000
         repeat: true
-        running: root.playing
+        running: root.playing && root.watched
         onTriggered: {
             if (root.useMpd) mpdQuery.running = true
             else if (root.player) root.player.positionChanged()
@@ -213,8 +265,8 @@ Scope {
     readonly property string coverDir: Quickshell.env("HOME") + "/.cache/quickshell-media"
     readonly property string coverScript:
         'mkdir -p "$2" || exit 1; key=$(printf %s "$1" | md5sum | cut -c1-16); out="$2/cover-$key"; ' +
-        'if [ ! -s "$out" ]; then mpc readpicture "$1" > "$out.part" 2>/dev/null; ' +
-        '[ -s "$out.part" ] || mpc albumart "$1" > "$out.part" 2>/dev/null; ' +
+        'if [ ! -s "$out" ]; then mpc -q readpicture "$1" > "$out.part" 2>/dev/null; ' +
+        '[ -s "$out.part" ] || mpc -q albumart "$1" > "$out.part" 2>/dev/null; ' +
         'if [ -s "$out.part" ]; then mv "$out.part" "$out"; else rm -f "$out.part"; fi; fi; ' +
         'find "$2" -maxdepth 1 -name "cover-*" ! -name "cover-$key" -delete; [ -s "$out" ] && printf %s "$out"'
     function fetchCover() {

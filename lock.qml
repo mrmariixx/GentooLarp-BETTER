@@ -1,6 +1,7 @@
 //@ pragma Env QSG_RENDER_LOOP=threaded
 
 import Quickshell
+import Quickshell.Io
 import Quickshell.Wayland
 import QtQuick
 
@@ -22,6 +23,9 @@ ShellRoot {
     WlSessionLock {
         id: lock
         locked: true
+        // Also signalled when the compositor turns the lock down (another locker holds it).
+        // Staying around then would lock nothing and make scripts/lock think it is locked.
+        onSecureChanged: if (!secure && !lockContext.leaving) Qt.exit(1)
 
         WlSessionLockSurface {
             color: "transparent"
@@ -33,6 +37,10 @@ ShellRoot {
         }
     }
 
+    // The compositor answers within 5s, or says nothing when it can't take the lock.
+    Timer { interval: 1000; running: true; onTriggered: if (!lock.locked && !lockContext.leaving) Qt.exit(1) }
+    Timer { interval: 10000; running: true; onTriggered: if (!lock.secure && !lockContext.leaving) Qt.exit(1) }
+
     // Let the pill fly back to the bar, then release the session and quit.
     Timer {
         id: exit
@@ -42,7 +50,14 @@ ShellRoot {
             quit.start()
         }
     }
-    Timer { id: quit; interval: 150; onTriggered: Qt.quit() }
+    Timer { id: quit; interval: 150; onTriggered: answered.running = true }
+    // Not before Hyprland has answered something: when it is busy and this is gone before it
+    // gets to the unlock, it throws that away and the session stays locked.
+    Process {
+        id: answered
+        command: ["sh", "-c", "for i in 1 2 3 4 5 6; do case $(hyprctl locked 2>/dev/null) in true|false) exit ;; esac; sleep 0.2; done"]
+        onExited: Qt.quit()
+    }
 
     Timer {
         interval: testUnlockAfter * 1000

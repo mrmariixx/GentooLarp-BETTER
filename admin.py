@@ -15,6 +15,7 @@ import importlib.util
 import json
 import os
 import re
+import shlex
 import shutil
 import signal
 import subprocess
@@ -22,6 +23,7 @@ import sys
 import tarfile
 import tempfile
 import time
+import zlib
 
 ROOT = os.path.dirname(os.path.realpath(__file__))
 SHELL = os.path.join(ROOT, "shell.qml")
@@ -43,7 +45,7 @@ class Trouble(Exception):
 def run(*command, timeout=20, check=True):
     env = dict(os.environ, GIT_TERMINAL_PROMPT="0", LC_ALL="C")
     try:
-        done = subprocess.run(command, capture_output=True, text=True, timeout=timeout, env=env, stdin=subprocess.DEVNULL)
+        done = subprocess.run(command, capture_output=True, text=True, errors="replace", timeout=timeout, env=env, stdin=subprocess.DEVNULL)
     except FileNotFoundError:
         raise Trouble(command[0] + " isn't installed")
     except subprocess.TimeoutExpired:
@@ -189,8 +191,9 @@ def reload():
 def restart():
     stop()
     # Started by Hyprland, so it doesn't hang off this window
-    command = f"qs -p {SHELL}"
-    out = run("hyprctl", "dispatch", f'hl.dsp.exec_cmd("{command}")', check=False)
+    # MALLOC_CONF as in hypr/gentoolarp-shell.lua
+    command = 'exec env "MALLOC_CONF=${MALLOC_CONF:-narenas:2,background_thread:true,dirty_decay_ms:1000,muzzy_decay_ms:0}" qs -p ' + shlex.quote(SHELL)
+    out = run("hyprctl", "dispatch", f"hl.dsp.exec_cmd({json.dumps(command, ensure_ascii=False)})", check=False)
     if "ok" not in out.split():
         run("hyprctl", "dispatch", "exec", command, check=False)
     settle()
@@ -199,13 +202,27 @@ def restart():
 
 # ---- backups ----------------------------------------------------------------------------
 
-def write(path, data, mode=None):
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    fd, temp = tempfile.mkstemp(dir=os.path.dirname(path), prefix=".admin-")
-    with os.fdopen(fd, "wb") as f:
-        f.write(data)
-    os.chmod(temp, mode if mode is not None else 0o644)
-    os.replace(temp, path)
+def write_all(files):
+    """{path: (data, mode)}: all of them get written before the first one is replaced."""
+    ready = []
+    try:
+        for path, (data, mode) in files.items():
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            fd, temp = tempfile.mkstemp(dir=os.path.dirname(path), prefix=".admin-")
+            ready.append((temp, path))
+            with os.fdopen(fd, "wb") as f:
+                f.write(data)
+            os.chmod(temp, mode)
+        while ready:
+            os.replace(*ready[0])
+            ready.pop(0)
+    finally:
+        for temp, _ in ready:
+            os.remove(temp)
+
+
+def write(path, data, mode=0o644):
+    write_all({path: (data, mode)})
 
 
 def shell_files():
@@ -251,14 +268,18 @@ def restore(name):
     if not BACKUP.fullmatch(name) or not os.path.exists(path):
         raise Trouble("No such backup")
     contents = {}
-    with tarfile.open(path) as tar:
-        for member in tar:
-            target = os.path.normpath(member.name)
-            if member.isfile() and not os.path.isabs(target) and not target.startswith(".."):
-                contents[target] = (tar.extractfile(member).read(), member.mode & 0o777)
+    try:
+        with tarfile.open(path) as tar:
+            for member in tar:
+                target = os.path.normpath(member.name)
+                if member.isfile() and not os.path.isabs(target) and not target.startswith(".."):
+                    contents[target] = (tar.extractfile(member).read(), member.mode & 0o777)
+    except (tarfile.TarError, EOFError, zlib.error):
+        raise Trouble("That backup is damaged")
     if "shell.qml" not in contents:
         raise Trouble("That backup is damaged")
     backup()
+    changed = {}
     for target in sorted(contents, key=lambda t: t == "shell.qml"):
         data, mode = contents[target]
         full = os.path.join(ROOT, target)
@@ -268,7 +289,8 @@ def restore(name):
                     continue
         except OSError:
             pass
-        write(full, data, mode)
+        changed[full] = (data, mode)
+    write_all(changed)
     restart()
     return {"message": "Restored"}
 

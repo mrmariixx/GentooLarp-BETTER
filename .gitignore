@@ -1,3 +1,4 @@
 config.json
+config.json.broken
 __pycache__/
 *.so

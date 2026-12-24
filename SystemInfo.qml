@@ -189,7 +189,7 @@ Item {
                 hoverEnabled: true
                 cursorShape: Qt.PointingHandCursor
                 onClicked: {
-                    Quickshell.execDetached(["xdg-open", info.facts.url])
+                    Quickshell.execDetached({ command: ["xdg-open", info.facts.url], environment: ShellConfig.appEnv })
                     info.dismissed()
                 }
             }

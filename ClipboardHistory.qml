@@ -31,6 +31,7 @@ Item {
     property bool armed: false       // Clear All asks once before wiping
     // Rows slide away when one is deleted or all are cleared; filtering swaps them at once.
     property bool sliding: false
+    property var gone: ({})          // deleted ids: a listing begun before the delete still has them
 
     ListModel { id: shown }          // entries matching the search
 
@@ -68,6 +69,7 @@ Item {
         if (index < 0 || index >= shown.count) return
         const cid = shown.get(index).cid
         Quickshell.execDetached(["python3", helper, "delete", cid])
+        gone[cid] = true
         entries = entries.filter(e => e.cid !== cid)
         var cursor = list.currentIndex
         if (index < cursor) cursor--
@@ -78,6 +80,7 @@ Item {
     function clearAll() {
         armed = false
         Quickshell.execDetached(["python3", helper, "wipe"])
+        for (const e of entries) gone[e.cid] = true
         entries = []
         sliding = true
         shown.clear()
@@ -96,7 +99,7 @@ Item {
                 try {
                     const result = JSON.parse(text)
                     if (result.error) throw new Error(result.error)
-                    const fresh = result.entries
+                    const fresh = result.entries.filter(e => !clips.gone[e.cid])
                     for (const e of fresh) e.search = (e.kind === "text" ? e.preview : "image " + e.info).toLowerCase()
                     const names = list => list.map(e => e.cid + e.image).join("|")
                     const changed = names(fresh) !== names(clips.entries)
@@ -105,6 +108,7 @@ Item {
                     clips.entries = fresh
                     clips.rebuild()
                 } catch (e) {
+                    clips.loaded = true
                     console.warn("clipboard history: could not load:", e.message)
                 }
             }
@@ -354,7 +358,7 @@ Item {
                     anchors.fill: parent
                     hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
-                    onPositionChanged: list.currentIndex = row.index
+                    onPositionChanged: if (row.index >= 0) list.currentIndex = row.index    // -1 while sliding away
                     onClicked: clips.pick(row.index)
                 }
 

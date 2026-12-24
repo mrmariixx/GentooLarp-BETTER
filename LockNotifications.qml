@@ -54,6 +54,13 @@ Item {
     function scrollTo(position) {
         scroll.target = Math.max(0, Math.min(maxScroll, position))
     }
+    // No pictures from a message, which would be fetched from the web. What is left can
+    // form a new tag ("<im<img>g src=…"), hence the loop.
+    function plain(body) {
+        var out = body, last
+        do { last = out; out = out.replace(/<[\s\x85]*img[^>]*>?/gi, "") } while (out !== last)
+        return out
+    }
     function age(time) {
         const minutes = Math.floor((now.getTime() - time) / 60000)
         return minutes < 1 ? "now" : minutes < 60 ? minutes + "m" : Math.floor(minutes / 60) + "h"
@@ -387,7 +394,7 @@ Item {
                     Text {
                         width: parent.width
                         visible: text !== ""
-                        text: card.body.replace(/<img\b[^>]*>/gi, "")
+                        text: notes.plain(card.body)
                         textFormat: Text.StyledText
                         color: notes.textColor
                         opacity: 0.68

@@ -91,7 +91,9 @@ Item {
         scale: 1 + 0.08 * dial.kick
         Text {
             id: digits
-            text: dial.label !== "" ? dial.label : Math.round(Math.max(0, Math.min(1, spring.value)) * 100)
+            text: dial.label !== "" ? dial.label
+                : dial.value > 100 ? dial.value     // boosted
+                : Math.round(Math.max(0, Math.min(1, spring.value)) * 100)
             color: dial.textColor
             font.pixelSize: 24
             font.weight: Font.DemiBold

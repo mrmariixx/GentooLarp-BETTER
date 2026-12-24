@@ -4,26 +4,43 @@
 # if it dies any other way Hyprland keeps the session locked and it is started again.
 
 shell=$(dirname "$(dirname "$(readlink -f "$0")")")
-exec 9> "${XDG_RUNTIME_DIR:-/tmp}/quickshell-lock.flock"
-flock -n 9 || exit 0
+run=${XDG_RUNTIME_DIR:-/tmp}
+exec 9> "$run/quickshell-lock.flock"
+flock -n 9
+(( $? == 1 )) && exit 0     # already locked; without a usable lock file, lock anyway
 
-# The desktop shows through, blurred. A weak blur leaves text readable, so it
-# is made stronger for as long as the screen is locked.
-number() { hyprctl getoption "decoration:blur:$1" 2>/dev/null | sed -n '1s/[^0-9]*\([0-9][0-9]*\).*/\1/p'; }
+# The desktop shows through, blurred. A weak blur leaves text readable, and none at all
+# (game mode) everything, so it is made stronger for as long as the screen is locked.
+option() { hyprctl getoption "decoration:blur:$1" 2>/dev/null | sed -n '1s/^[^:]*: *\([0-9a-z]*\).*/\1/p'; }
+number() { option "$1" | sed -n 's/^\([0-9][0-9]*\).*/\1/p'; }
 blur() {
-    hyprctl eval "hl.config({ decoration = { blur = { size = $1, passes = $2 } } })" 2>/dev/null | grep -q '^ok' ||
-        hyprctl --batch "keyword decoration:blur:size $1; keyword decoration:blur:passes $2" > /dev/null 2>&1
+    hyprctl eval "hl.config({ decoration = { blur = { enabled = $3, size = $1, passes = $2 } } })" 2>/dev/null | grep -q '^ok' ||
+        hyprctl --batch "keyword decoration:blur:enabled $3; keyword decoration:blur:size $1; keyword decoration:blur:passes $2" > /dev/null 2>&1
 }
 size=$(number size) passes=$(number passes)
-if [ -n "$size" ] && [ -n "$passes" ] && (( size << passes < 64 )); then
-    blur 8 3
-    trap 'blur "$size" "$passes"' EXIT
+case $(option enabled) in false|0) enabled=false ;; *) enabled=true ;; esac
+# What it was before, in case this script is killed before it can put it back
+kept=$run/quickshell-lock.blur
+if [ -r "$kept" ] && read -r s p e raised session < "$kept" && [ "$raised $session" = "$size/$passes/$enabled $HYPRLAND_INSTANCE_SIGNATURE" ]; then
+    size=$s passes=$p enabled=$e
 fi
+if [ -n "$size" ] && [ -n "$passes" ] && { [ $enabled = false ] || (( size << passes < 64 )); }; then
+    # a strong blur that is only switched off keeps its strength
+    if (( size << passes < 64 )); then up=8 levels=3; else up=$size levels=$passes; fi
+    echo "$size $passes $enabled $up/$levels/true $HYPRLAND_INSTANCE_SIGNATURE" > "$kept"
+    trap 'blur "$size" "$passes" "$enabled"; rm -f "$kept"' EXIT
+    blur $up $levels true
+fi
+
+# After a crash quickshell would start itself again in the same process, and on unlock carry on
+# as a second bar instead of ending: this script would wait forever and never lock again.
+export QS_DISABLE_CRASH_HANDLER=1
 
 quick_failures=0
 while :; do
     started=$SECONDS
-    qs -p "$shell/lock.qml" 9>&- && exit 0
+    # 0 also comes from `qs kill`, which leaves Hyprland locked with nobody to unlock it
+    MALLOC_CONF=narenas:1,background_thread:true,dirty_decay_ms:1000,muzzy_decay_ms:0 qs -p "$shell/lock.qml" 9>&- && [ "$(hyprctl locked 2>/dev/null)" != true ] && exit 0
 
     # Died within moments several times in a row: the lock itself is broken.
     if (( SECONDS - started < 3 )); then
@@ -32,7 +49,7 @@ while :; do
         quick_failures=0
     fi
     if (( quick_failures >= 4 )); then
-        command -v hyprlock > /dev/null && exec hyprlock 9>&-
+        command -v hyprlock > /dev/null && hyprlock 9>&- && exit 0
         notify-send -u critical "Lock screen" "lock.qml keeps failing to start: see 'qs -p $shell/lock.qml log'"
         exit 1
     fi
