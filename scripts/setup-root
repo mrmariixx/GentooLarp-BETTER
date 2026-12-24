@@ -49,6 +49,19 @@ if [ "${1:-}" = packages ]; then
 		# Not -Sy: that would be half an update
 		exec env LC_ALL=C pacman -S --needed --noconfirm --noprogressbar --color never "$@" </dev/null
 		;;
+	*" raye "* | *" fedora "*)
+		for p; do
+			# only names: both would also take a file, dnf a pattern, and apt has endings that remove
+			case $p in -* | .* | *[!a-zA-Z0-9.+-]* | *- ) echo "not a package: $p" >&2; exit 1 ;; esac
+		done
+		case " $distro " in
+		*" fedora "*) exec env LC_ALL=C.UTF-8 dnf -y --setopt=install_weak_deps=False install "$@" </dev/null 2>&1 ;;
+		esac
+		# the lists may be from another day, and what they name gone
+		export LC_ALL=C.UTF-8 DEBIAN_FRONTEND=noninteractive
+		apt-get -q -o DPkg::Lock::Timeout=60 update </dev/null || true
+		exec apt-get -q -y -o DPkg::Lock::Timeout=60 --no-install-recommends --no-remove install "$@" </dev/null
+		;;
 	esac
 	for p; do
 		case $p in

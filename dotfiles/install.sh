@@ -11,6 +11,10 @@ stamp=$(date +%Y%m%d-%H%M%S)-$$
 	echo "The shell isn't in $config/quickshell yet. Run install.sh first" >&2
 	exit 1
 }
+if [ "$(. /etc/os-release && echo "${ID:-}")" = raye ]; then
+	echo "These need a Hyprland that reads hyprland.lua, and Raye's reads hyprland.conf. The shell works there without them" >&2
+	exit 1
+fi
 for name in hypr alacritty fastfetch; do
 	if [ -e "$config/$name" ] || [ -L "$config/$name" ]; then
 		mv "$config/$name" "$config/$name.before-$stamp"

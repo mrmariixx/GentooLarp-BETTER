@@ -72,7 +72,7 @@ PanelWindow {
         if (whole) gameState.setText(on ? Quickshell.env("HYPRLAND_INSTANCE_SIGNATURE") + "\n" : "")
         Quickshell.execDetached(["python3", themeHelper, on ? "pause" : "resume"])
         // off again: the config as it is
-        if (whole) Quickshell.execDetached(on ? ["hyprctl", "eval", `dofile(${JSON.stringify(Quickshell.shellPath("hypr/gamemode.lua"))})`] : ["sh", "-c", "sleep 0.2; hyprctl reload"])
+        if (whole) Quickshell.execDetached(on ? Hypr.gameModeCommand : ["sh", "-c", "sleep 0.2; hyprctl reload"])
         if (whole) addLocalNotification("Game mode", on ? "On" : "Off")
     }
     FileView {

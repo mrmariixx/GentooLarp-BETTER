@@ -1,6 +1,6 @@
 #!/bin/sh
-# Installs gentoolarp-shell on CachyOS (or Arch), Gentoo or Exherbo, with everything it needs, also on a system that
-# was only just installed:
+# Installs gentoolarp-shell on CachyOS (or Arch), Fedora, Raye Linux, Gentoo or Exherbo, with everything it needs, also
+# on a system that was only just installed:
 #
 #   sh install.sh             as yourself (it uses doas, sudo or su) or as root
 #
@@ -56,6 +56,10 @@ put_in_home() {
 	config=${XDG_CONFIG_HOME:-$HOME/.config}
 	target=$config/quickshell
 	mkdir -p "$config"
+	# not once this is in use: the latest copy is what Raye goes back to
+	if raye_dots; then
+		[ -e "$config/raye-hyprland/dots-active" ] || raye-hyprland-config dots backup >/dev/null || fail "Raye couldn't save your settings, so nothing was changed"
+	fi
 	if [ "$(readlink -f "$target")" != "$here" ] && ! same "$here" "$target"; then
 		# whole or not at all, also when this is stopped halfway
 		new=$target.gentoolarp-new
@@ -82,7 +86,17 @@ put_in_home() {
 		mv "$new" "$target"
 	fi
 	python3 "$target/setup.py" prepare
+	if raye_dots; then
+		raye-hyprland-config dots use
+		say "Pick \"Raye (Hyprland)\" on your login screen. Back to Raye's own desktop: raye-hyprland-config dots off"
+		return
+	fi
 	[ "$login" = 0 ] || start_at_login
+}
+
+# Raye Linux's own way to use somebody else's Hyprland setup, and to go back
+raye_dots() {
+	[ "$(. /etc/os-release && echo "${ID:-}")" = raye ] && command -v raye-hyprland-config >/dev/null
 }
 
 display_manager() {
@@ -134,8 +148,22 @@ case $distro in
 *" gentoo "*) distro=gentoo name=Gentoo ;;
 *" exherbo "*) distro=exherbo name=Exherbo ;;
 *" arch "*) distro=arch name=$(. /etc/os-release && echo "${NAME:-Arch}") ;;
-*) fail "Only CachyOS, Arch, Gentoo and Exherbo for now. The README says what to install by hand elsewhere" ;;
+*" raye "*) distro=raye name="Raye Linux" ;;
+*" rhel "* | *" centos "*) fail "RHEL and its relatives don't have what this needs. Fedora does" ;;
+*" fedora "*) distro=fedora name=$(. /etc/os-release && echo "${NAME:-Fedora}") ;;
+*) fail "Only CachyOS, Arch, Fedora, Raye Linux, Gentoo and Exherbo for now. The manual says what to install by hand elsewhere" ;;
 esac
+version=$(. /etc/os-release && echo "${VERSION_ID:-0}")
+if [ $distro = fedora ]; then
+	[ ! -e /run/ostree-booted ] || fail "This Fedora is an image that packages can't simply be added to (Silverblue, Kinoite, Bazzite...). Only the ordinary one works"
+	case $version in
+	rawhide | *[!0-9]*) ;;
+	*) [ "$version" -ge 44 ] || fail "It needs Fedora 44 or newer, and this is $version" ;;
+	esac
+elif [ $distro = raye ]; then
+	codename=$(. /etc/os-release && echo "${VERSION_CODENAME:-}")
+	[ "$codename" = resolute ] || fail "Only for the Raye Linux 3 made from Ubuntu 26.04 (resolute) so far, and this is ${codename:-another one}"
+fi
 [ "$(uname -m)" = x86_64 ] || fail "Only for x86_64 so far"
 
 [ $binary = 0 ] || [ $distro = gentoo ] || fail "--binary is only for Gentoo"
@@ -207,12 +235,21 @@ if [ $distro = gentoo ]; then
 	echo "  Settings    /etc/portage/package.*/gentoolarp-shell"
 elif [ $distro = arch ]; then
 	echo "  Packages    ready-made, from the repositories you have"
+elif [ $distro = fedora ]; then
+	echo "  Packages    ready-made, from Fedora"
+	echo "  Adds        the Copr repository lionheartp/Hyprland, for Hyprland and Quickshell only"
+	echo "              JetBrainsMono Nerd Font, from its authors on GitHub"
+elif [ $distro = raye ]; then
+	echo "  Packages    ready-made, from Raye and Ubuntu"
+	echo "  Adds        the PPA duxlabs/dux-repo, for Quickshell only"
+	echo "              JetBrainsMono Nerd Font, from its authors on GitHub"
+	echo "  Session     \"Raye (Hyprland)\" shows this desktop instead of Raye's; one command brings that back"
 else
 	echo "  Adds        Exherbo's own repositories where needed, mixi, and one from this folder"
 	echo "  Settings    /etc/paludis/options.conf.d/gentoolarp-shell.conf"
 fi
 case " $gpus " in
-*" nvidia "*) [ -e /proc/driver/nvidia/version ] || if [ $distro = arch ]; then echo "  NVIDIA      its driver isn't loaded; on CachyOS: chwd -a"; else echo "  NVIDIA      starts on nouveau; its own driver depends on your kernel, so that is up to you"; fi ;;
+*" nvidia "*) [ -e /proc/driver/nvidia/version ] || if [ $distro = arch ]; then echo "  NVIDIA      its driver isn't loaded; on CachyOS: chwd -a"; elif [ $distro = fedora ]; then echo "  NVIDIA      starts on nouveau; its own driver is in RPM Fusion"; else echo "  NVIDIA      starts on nouveau; its own driver depends on your kernel, so that is up to you"; fi ;;
 esac
 echo
 if [ $plan = 0 ]; then

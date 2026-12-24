@@ -20,6 +20,9 @@ below and my own Hyprland dotfiles on top.
 
 - **CachyOS and Arch**: the installer and the setup wizard work there too, with packages from the official
   repositories only, nothing from the AUR
+- **Fedora** 44 and newer: the installer and the setup wizard work there too
+- **Raye Linux** 3: the shell takes the place of Raye's taskbar in its own "Raye (Hyprland)" session, and one
+  command brings Raye's desktop back
 - **Wallpaper picker** on `Super+W`: every wallpaper at once, filtered by colour, live ones or favourites. The
   whole shell takes the colours of the one you choose
 - **Paint**, a new transition between wallpapers
@@ -40,7 +43,7 @@ below and my own Hyprland dotfiles on top.
 
 ## Install
 
-On CachyOS, Arch, Gentoo or Exherbo:
+On CachyOS, Arch, Fedora, Raye Linux, Gentoo or Exherbo:
 
 ```sh
 git clone https://github.com/mrmariixx/GentooLarp-BETTER.git
@@ -50,6 +53,28 @@ sh install.sh
 
 It shows what it is going to do and asks before it starts. An existing `~/.config/quickshell` is renamed, not
 overwritten. On CachyOS and Arch, update the system first with `sudo pacman -Syu`.
+
+**Fedora** has no Hyprland, and its Quickshell is too old. Those two come from the Copr repository
+[lionheartp/Hyprland](https://copr.fedorainfracloud.org/coprs/lionheartp/Hyprland), which the installer adds and
+allows nothing else to come from. Silverblue, Kinoite, Bazzite and the like aren't supported.
+
+**Raye Linux**: Quickshell comes from the PPA
+[duxlabs/dux-repo](https://launchpad.net/~duxlabs/+archive/ubuntu/dux-repo), and nothing else does. Afterwards pick
+**Raye (Hyprland)** on the login screen. Your settings are saved first, and Raye's own files stay as they are:
+
+```sh
+raye-hyprland-config dots off       # Raye's own desktop again, from the next login
+raye-hyprland-config dots restore   # and your settings as they were before
+```
+
+Raye's Hyprland is 0.53, which reads `hyprland.conf` and not `hyprland.lua`. So the infinite canvas, my dotfiles, and
+changing Hyprland's shortcuts in the wizard and Settings don't work there. Your own lines go at the end of
+`~/.config/hypr/hyprland.conf`. The terminal is on `Super+Return`; the other keys are the ones in the
+[manual](docs/gentoolarp-shell.md).
+
+Both also get JetBrainsMono Nerd Font from [its authors](https://github.com/ryanoasis/nerd-fonts), as neither
+packages it. I tried the installer and the shell on a clean Fedora 45 and on Raye 3's packages in a container, not yet
+on a real computer.
 
 ### My dotfiles too (optional)
 
@@ -62,7 +87,8 @@ This puts my Hyprland, Alacritty and Fastfetch settings in `~/.config`. Yours ar
 `pavucontrol`, `nmtui` (NetworkManager), `playerctl`, `qt6ct` and `fastfetch`:
 
 ```sh
-sudo pacman -S --needed alacritty pavucontrol networkmanager playerctl qt6ct fastfetch
+sudo pacman -S --needed alacritty pavucontrol networkmanager playerctl qt6ct fastfetch     # CachyOS, Arch
+sudo dnf install alacritty pavucontrol NetworkManager-tui playerctl qt6ct fastfetch        # Fedora
 ```
 
 The keyboard layout is `us`, and every screen runs at its own best mode at 100%. Change that in

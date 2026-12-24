@@ -15,6 +15,13 @@ QtObject {
     // tries both dialects: right after a start `lua` may not have its answer yet
     readonly property var logoutCommand: ["sh", "-c", 'command -v hyprshutdown >/dev/null 2>&1 && exec hyprshutdown; hyprctl dispatch "hl.dsp.exit()" | grep -q "^ok" || exec hyprctl dispatch exit']
 
+    // the same as hypr/gamemode.lua, in the words a hyprland.conf uses
+    readonly property var gameModeCommand: lua
+        ? ["hyprctl", "eval", `dofile(${JSON.stringify(Quickshell.shellPath("hypr/gamemode.lua"))})`]
+        : ["hyprctl", "--batch", ["animations:enabled 0", "decoration:rounding 0", "decoration:active_opacity 1", "decoration:inactive_opacity 1",
+            "decoration:blur:enabled 0", "decoration:shadow:enabled 0", "general:gaps_in 0", "general:gaps_out 0",
+            "misc:disable_hyprland_logo 1", "misc:disable_splash_rendering 1", "misc:background_color rgb(000000)"].map(k => "keyword " + k).join(" ; ")]
+
     function screens(on) {
         Hyprland.dispatch(lua ? 'hl.dsp.dpms({ action = "' + (on ? "on" : "off") + '" })' : "dpms " + (on ? "on" : "off"))
     }

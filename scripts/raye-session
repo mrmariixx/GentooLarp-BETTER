@@ -1,0 +1,25 @@
+#!/bin/sh
+# Raye Linux, at login (hypr/raye.conf): what /usr/libexec/raye-hyprland-start does there, without
+# Raye's taskbar and password prompt, which this shell has its own of.
+vars="WAYLAND_DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE HYPRLAND_INSTANCE_SIGNATURE QT_QPA_PLATFORMTHEME"
+# shellcheck disable=SC2086
+dbus-update-activation-environment --systemd $vars 2>/dev/null
+
+# Raye's session starts Hyprland without crash reports; the apps get theirs back
+ulimit -S -c "$(ulimit -H -c)" 2>/dev/null
+
+# the saved passwords, opened with the one given at login
+if [ -n "${PAM_KWALLET5_LOGIN:-}" ]; then
+	for init in /usr/share/libpam-kwallet-common/pam_kwallet_init /usr/lib/*/libexec/pam_kwallet_init; do
+		[ ! -x "$init" ] || { "$init" >/dev/null 2>&1; break; }
+	done
+fi
+
+# dims, locks and sleeps after a while, and locks before sleeping, after the same times as on Raye
+if [ ! -e "${XDG_CONFIG_HOME:-$HOME/.config}/hypr/hypridle.conf" ] && command -v hypridle >/dev/null 2>&1; then
+	setsid hypridle -c "$(dirname "$(dirname "$(readlink -f "$0")")")/hypr/raye-hypridle.conf" >/dev/null 2>&1 &
+fi
+
+# the apps that start with the session; Raye's session stops this again at logout
+systemctl --user start raye-hyprland-session.target 2>/dev/null
+exit 0

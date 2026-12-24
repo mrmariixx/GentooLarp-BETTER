@@ -102,9 +102,9 @@ def clip(video):
         # A fresh .part file means another listing already started this render.
         if not part.exists() or time.time() - part.stat().st_mtime > 300:
             part.touch()
-            subprocess.Popen(['sh','-c','ffmpeg -nostdin -loglevel error -y -t 20 -i "$1" -an '
-                              '-vf fps=30,scale=640:-2 -c:v libx264 -preset veryfast -crf 24 '
-                              '-pix_fmt yuv420p -movflags +faststart "$2" && mv "$2" "$3" || rm -f "$2"',
+            subprocess.Popen(['sh','-c','for how in "libx264 -preset veryfast -crf 24" "libopenh264 -b:v 3M"; do '     # Fedora has the second
+                              'ffmpeg -nostdin -loglevel error -y -t 20 -i "$1" -an -vf fps=30,scale=640:-2 -c:v $how '
+                              '-pix_fmt yuv420p -movflags +faststart "$2" && mv "$2" "$3" && exit; done; rm -f "$2"',
                               'clip',str(video),str(part),str(dest)],
                              stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                              start_new_session=True)
@@ -231,7 +231,7 @@ def fitted(paper):
             old.unlink(missing_ok=True)
         if not part.exists() or time.time() - part.stat().st_mtime > 900:
             part.touch()
-            spawn('nice','-n','19','sh','-c','for how in "h264_nvenc -preset p6 -cq 20" "libx264 -preset medium -crf 19 -threads 4"; do '
+            spawn('nice','-n','19','sh','-c','for how in "h264_nvenc -preset p6 -cq 20" "libx264 -preset medium -crf 19 -threads 4" "libopenh264 -b:v 20M"; do '
                   'ffmpeg -nostdin -loglevel error -y -i "$1" -an -vf "scale=$4:$5:flags=lanczos" -c:v $how -pix_fmt yuv420p -movflags +faststart "$2" '
                   '&& mv "$2" "$3" && exit; done; rm -f "$2"','fitted',str(paper),str(part),str(dest),str(wide),str(high))
     except OSError:

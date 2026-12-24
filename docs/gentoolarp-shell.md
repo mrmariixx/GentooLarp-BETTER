@@ -9,7 +9,7 @@ _this is a pre-release version and is therefore even more unstable / unreliable 
 
 # gentoolarp-shell
 
-A desktop shell for Hyprland, built with Quickshell, currently supports Gentoo and Exherbo officially, with a port for CachyOS and Arch (although you can try on anything of course, welcome to open source).
+A desktop shell for Hyprland, built with Quickshell, currently supports Gentoo and Exherbo officially, with ports for CachyOS, Arch, Fedora and Raye Linux (although you can try on anything of course, welcome to open source).
 There is one big status bar, and
 everything else grows out of it: the bar itself morphs into the app menu, the
 notification centre, the screenshot editor and so on, then settles back.
@@ -32,7 +32,7 @@ notification centre, the screenshot editor and so on, then settles back.
 
 ## Installation
 
-On CachyOS, Arch, Gentoo and Exherbo, should work even if you're on a TTY right after installing the OS:
+On CachyOS, Arch, Fedora, Raye Linux, Gentoo and Exherbo, should work even if you're on a TTY right after installing the OS:
 
     curl -fsSLO https://raw.githubusercontent.com/mrmariixx/GentooLarp-BETTER/main/install.sh
     sh install.sh
@@ -59,6 +59,18 @@ update the system by itself: if it says the package lists are out of date, run `
 On a login screen (SDDM) pick Hyprland there. Turn off any other shell that `hyprland.lua` starts
 (waybar, Noctalia, DankMaterialShell...), the wizard says which ones are running.
 
+**Fedora** (44 and newer, not the image-based ones): Hyprland and Quickshell come from the Copr repository
+`lionheartp/Hyprland`, in `/etc/yum.repos.d/gentoolarp-shell-hyprland.repo`, which may bring in only those and
+what they are made of. Everything else is Fedora's own. An `ffmpeg` from RPM Fusion that is there already stays.
+NVIDIA's own driver is in RPM Fusion.
+
+**Raye Linux** (3, made from Ubuntu 26.04): Quickshell comes from the PPA `duxlabs/dux-repo`, which may bring in
+nothing else (`/etc/apt/preferences.d/gentoolarp-shell.pref`). The shell is used through Raye's own way to run
+somebody else's setup: `raye-hyprland-config dots off` goes back to Raye's desktop, `dots restore` also puts your
+settings back, and if Hyprland stops right after login Raye goes back by itself. Raye's cursor, keyboard,
+screens, saved passwords and automatic lock carry over (`hypr/raye.conf`). Its Hyprland 0.53 reads
+`hyprland.conf`: see below.
+
 **Exherbo**: everything is built from source, around 260 packages on a new system. That took about two
 hours on a fast 8-core desktop; expect most of a day on a laptop. It adds Exherbo's own repositories where needed, `mixi`, and
 `::gentoolarp` from the `exherbo` folder here, which has Quickshell and a current Hyprland.
@@ -71,7 +83,7 @@ back, but on such a system you have to run it as root.
 
 The installer gets all of this. For other distributions:
 
-- Hyprland with a Lua config (`hyprland.lua`). Versions still using `hyprland.conf` should mostly work but are not tested
+- Hyprland with a Lua config (`hyprland.lua`). 0.53 and 0.54, which only read `hyprland.conf`, work without the infinite canvas and the shortcut editor; `prepare` writes a `hyprland.conf` that loads `hypr/gentoolarp-shell.conf`, or leaves yours alone and says what to add
 - [Quickshell](https://quickshell.org/docs/guide/install-setup/) 0.3 or newer, with PipeWire, PAM, polkit and tray support
 - Qt 6 Multimedia with its QML module, and the Qt 6 SVG plugin
 - PipeWire and WirePlumber
@@ -132,7 +144,7 @@ directly.
 
 The wizard can install a terminal, browser or file manager from a short list, and whatever the
 infinite canvas or yin needs to build. This uses the distribution's package manager and
-asks for your password. It works on CachyOS, Arch, Gentoo and Exherbo. On Exherbo options that are needed go to
+asks for your password. It works on CachyOS, Arch, Fedora, Raye Linux, Gentoo and Exherbo. On Exherbo options that are needed go to
 `/etc/paludis/options.conf.d/gentoolarp-shell.conf`. On Gentoo, if a package needs
 USE or keyword changes, the wizard says which and stops. It edits `/etc/portage` in two cases:
 

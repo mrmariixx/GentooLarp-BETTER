@@ -110,6 +110,43 @@ PACKAGES = {
                   "libglvnd": "libglvnd", "nv-codec-headers": "ffnvcodec-headers",
                   FFMPEG["cuda"]: "ffmpeg", FFMPEG["vaapi"]: "ffmpeg"},
     },
+    "fedora": {     # and the Copr repository install/fedora.sh adds. Fedora's ffmpeg is the free one
+        "apps": {
+            "terminal": [("foot", "foot", "Small and quick"),
+                         ("kitty", "kitty", "Tabs, splits and pictures"),
+                         ("alacritty", "alacritty", "Fast and plain")],
+            "browser": [("firefox", "firefox", "The open classic"),
+                        ("chromium", "chromium-browser", "What Chrome is made from"),
+                        ("falkon", "falkon", "Light, from KDE"),
+                        ("qutebrowser", "qutebrowser", "Driven by the keyboard")],
+            "files": [("Thunar", "thunar", "Light and simple"),
+                      ("dolphin", "dolphin", "Full of features, from KDE"),
+                      ("nautilus", "nautilus", "Clean, from GNOME"),
+                      ("pcmanfm-qt", "pcmanfm-qt", "Very light")],
+        },
+        "tools": {"git": "git-core", "make": "make", "g++": "gcc-c++", "pkg-config": "pkgconf-pkg-config", "Hyprland headers": "hyprland-devel",
+                  "python-evdev": "python3-evdev", "meson": "meson", "wayland": "wayland-devel",
+                  "wayland-protocols": "wayland-protocols-devel", "ffmpeg": "ffmpeg-free-devel", "libva": "libva-devel",
+                  "libglvnd": "libglvnd-devel", "nv-codec-headers": "nv-codec-headers"},
+    },
+    "raye": {       # its Hyprland is too old for the canvas, so nothing for that
+        "apps": {
+            "terminal": [("foot", "foot", "Small and quick"),
+                         ("kitty", "kitty", "Tabs, splits and pictures"),
+                         ("ghostty", "ghostty", "Modern, with many themes"),
+                         ("alacritty", "alacritty", "Fast and plain")],
+            "browser": [("firefox", "firefox", "The open classic"),
+                        ("falkon", "falkon", "Light, from KDE"),
+                        ("qutebrowser", "qutebrowser", "Driven by the keyboard")],
+            "files": [("dolphin", "dolphin", "Full of features, from KDE"),
+                      ("thunar", "thunar", "Light and simple"),
+                      ("nautilus", "nautilus", "Clean, from GNOME"),
+                      ("pcmanfm-qt", "pcmanfm-qt", "Very light")],
+        },
+        "tools": {"git": "git", "g++": "g++", "pkg-config": "pkgconf", "meson": "meson", "wayland": "libwayland-dev",
+                  "wayland-protocols": "wayland-protocols", "ffmpeg": "libavformat-dev libswscale-dev", "libva": "libva-dev",
+                  "libglvnd": "libglvnd-dev", "nv-codec-headers": "libffmpeg-nvenc-dev"},
+    },
     "gentoo": {
         "apps": {
             "terminal": [("gui-terms/foot", "foot", "Small and quick"),
@@ -854,7 +891,7 @@ def allow(wanted):
 def install(wanted, accepted=(), uses=(), lean=False):
     """Have the distribution's package manager install these, telling how far it is. "" or what went wrong."""
     known = packages()
-    allowed = {p for found in known.get("apps", {}).values() for p, _, _ in found} | set(known.get("tools", {}).values())
+    allowed = {p for found in known.get("apps", {}).values() for p, _, _ in found} | set(" ".join(known.get("tools", {}).values()).split())
     wanted = [p for p in wanted if p in allowed]
     if not wanted:
         return "Nothing to install"
@@ -880,6 +917,12 @@ def install(wanted, accepted=(), uses=(), lean=False):
         step = re.match(r"(?:\(\s*(\d+)/(\d+)\) )?(?:installing|upgrading|reinstalling) ([\w@.+-]+?)(?:\.\.\.|$)", line)       # pacman
         if step:
             say("install", "busy", step[3] + (f", {step[1]} of {step[2]}" if step[1] else ""))
+        step = re.match(r"\[\s*(\d+)/(\d+)\] (?:Installing|Upgrading) ([\w.+-]+?)-(?:\d+:)?\d", line)       # dnf
+        if step:
+            say("install", "busy", f"{step[3]}, {step[1]} of {step[2]}")
+        step = re.match(r"Setting up ([\w.+-]+)", line)       # apt
+        if step:
+            say("install", "busy", step[1])
     code = child.wait()
     if code == 0:
         return ""
@@ -891,7 +934,9 @@ def install(wanted, accepted=(), uses=(), lean=False):
         return f"{found[1]}. See {found[2]}"
     if re.search(r"error: 404|failed retrieving file|target not found|could not satisfy dependencies", text):
         return "Update the system first (sudo pacman -Syu), then try again"
-    if "unable to lock database" in text:
+    if re.search(r"No match for argument|Unable to locate package|Error 404|404  Not Found|Unable to fetch some archives", text):
+        return "Update the system first, then try again"
+    if re.search(r"unable to lock database|Could not get lock", text):
         return "Another package manager is busy, try again when it is done"
     if re.search(r"USE changes are necessary|built with USE flags to satisfy|keyword changes|license changes|are masked|have been masked|REQUIRED_USE", text):
         need = re.search(r'to satisfy "?([^"\s]+)', text) or re.search(r"^[>=~]*([\w-]+/\S+ \S+)", text, re.M)
@@ -911,7 +956,7 @@ def style_terminals(names):
 def install_tools(missing):
     known = packages()
     tools, uses = known.get("tools", {}), known.get("use", {})
-    return install(list(dict.fromkeys(tools[m] for m in missing if m in tools)), uses=[(tools[m], uses[m]) for m in missing if m in uses], lean=True)
+    return install(list(dict.fromkeys(p for m in missing if m in tools for p in tools[m].split())), uses=[(tools[m], uses[m]) for m in missing if m in uses], lean=True)
 
 
 @contextmanager
@@ -998,9 +1043,9 @@ def yin_info():
     nvidia = player.nvidia()
     built = yin_built()
     missing = [c for c in ("git", "g++", "pkg-config", "meson") if not shutil.which(c)]
-    if "pkg-config" not in missing:
-        libs = {**YIN_NEEDS, "ffnvcodec": "nv-codec-headers"} if nvidia else YIN_NEEDS
-        missing += [name for lib, name in libs.items() if run("pkg-config", "--exists", lib)[0]]
+    libs = {**YIN_NEEDS, "ffnvcodec": "nv-codec-headers"} if nvidia else YIN_NEEDS
+    # without pkg-config there is no telling, so all of them: what is there already isn't installed again
+    missing += [name for lib, name in libs.items() if "pkg-config" in missing or run("pkg-config", "--exists", lib)[0]]
     hwaccel = "cuda" if nvidia else "vaapi"
     if hwaccel not in run("ffmpeg", "-hide_banner", "-hwaccels")[1].split():
         missing = [m for m in missing if m != "ffmpeg"] + [FFMPEG[hwaccel]]
@@ -1202,13 +1247,58 @@ def apply(plan):
     say("end", "done", "relogin" if relogin else "")
 
 
-def reads_conf():
-    """Hyprland before 0.57 still takes hyprland.conf; a leftover one means nothing to later ones."""
-    version = re.search(r"Hyprland v?(\d+)\.(\d+)", run("Hyprland", "--version")[1])
-    return bool(version) and (int(version[1]), int(version[2])) < (0, 57)
+def reads_conf(before=(0, 57)):
+    """Hyprland before 0.57 still takes hyprland.conf; a leftover one means nothing to later ones.
+    Before 0.55 there is nothing else."""
+    # 0.53 wants XDG_RUNTIME_DIR even for this, and an installation may have none
+    runtime = "XDG_RUNTIME_DIR=" + (os.environ.get("XDG_RUNTIME_DIR") or "/tmp")
+    version = re.search(r"Hyprland v?(\d+)\.(\d+)", run("env", runtime, "Hyprland", "--version")[1])
+    return bool(version) and (int(version[1]), int(version[2])) < before
+
+
+CONF = os.path.join(CONFIG, "hyprland.conf")
+
+
+def on_raye():
+    return bool(re.search(r"^ID=[\"']?raye[\"']?$", read("/etc/os-release"), re.M))
+
+
+def conf_text():
+    """The hyprland.conf for a Hyprland too old for hyprland.lua, where there was none."""
+    tilde = lambda path: path.replace(HOME, "~", 1) if path.startswith(HOME + "/") else path
+    shell = tilde(ROOT)
+    raye = "\n# Raye Linux's cursor, keyboard, screens and automatic lock\nsource = " + shell + "/hypr/raye.conf\n" if on_raye() else ""
+    return ("# Loads gentoolarp-shell. Put your own Hyprland settings at the end of this file.\n"
+            "monitor = , preferred, auto, auto\n" + raye +
+            "\n# The shell: bar, blur and shortcuts\nsource = " + shell + "/hypr/gentoolarp-shell.conf\n"
+            "\n# Settings from the shell's Settings window\nsource = " + tilde(CONFIG) + "/shell-settings.conf\n"
+            "\n# ---- yours ----\n")
+
+
+def prepare_conf():
+    kept = read(CONF, default=None)
+    if kept is not None and not re.search(r"^\s*autogenerated\s*=\s*(1|true)", kept, re.M):
+        return False
+    if kept is not None:        # Hyprland's own example, which nobody has touched
+        shutil.copy2(CONF, CONF + time.strftime(".before-%Y%m%d-%H%M%S"))
+    if os.path.exists(MAIN):    # means nothing to this Hyprland, but the Settings window would go by it
+        os.rename(MAIN, MAIN + time.strftime(".before-%Y%m%d-%H%M%S"))
+    needed = [os.path.join(CONFIG, "shell-settings.conf")]
+    if on_raye():       # its session writes them at login, but Hyprland's own check wants them now
+        needed += [os.path.join(os.path.dirname(CONFIG), "raye-hyprland", n) for n in ("keyboard.conf", "monitors.conf")]
+    for path in needed:
+        if not os.path.exists(path):
+            write(path, "")
+    write(CONF, conf_text())
+    return True
 
 
 def prepare():
+    if reads_conf((0, 55)) and prepare_conf():
+        style_terminals([name for name, _ in installed_apps()["terminal"][:1]])
+        write(PENDING, "")
+        print("The wizard opens when the bar starts next")
+        return
     if not os.path.exists(MAIN) and os.path.exists(os.path.join(CONFIG, "hyprland.conf")) and reads_conf():
         # a hyprland.lua next to it would take over from it
         write(PENDING, "")
