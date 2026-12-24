@@ -2,7 +2,7 @@
 // Wallpaper transitions for WallpaperFade.qml. Draws the new wallpaper's first
 // frame (premultiplied) over the live old one; `mode` picks the effect and
 // `progress` runs 0 -> 1. At 1 every effect covers the screen completely.
-//   0 fade  1 circle  2 ripple  3 burn  4 glitch  5 wipe  6 pixel
+//   0 fade  1 circle  2 ripple  3 burn  4 glitch  5 wipe  6 pixel  7 paint
 layout(location = 0) in vec2 qt_TexCoord0;
 layout(location = 0) out vec4 fragColor;
 layout(std140, binding = 0) uniform buf {
@@ -138,6 +138,25 @@ void main() {
         suv = (floor(uv * dims / px) + 0.5) * px / dims;
         float pop = exp(-abs(p * 1.7 - h) * 25.0);
         add = acc * pop * 0.5 * (1.0 - smoothstep(0.5, 0.75, p));
+    } else if (m == 7) {
+        // ---- paint: drops land here and there, spread as ragged grains and run together ----
+        float grain = max(3.0, round(dims.y / 270.0));
+        vec2 cell = floor(uv * dims / grain);
+        vec2 w = (cell + 0.5) * grain / dims.y;
+        vec2 bent = w + 0.14 * vec2(fbm(w * 5.0) - 0.5, fbm(w * 5.0 + 31.7) - 0.5);
+        // when it gets here: from where it began, or from a nearer drop that fell later
+        float when = length(bent - vec2(origin.x * aspect, origin.y)) * 0.62;
+        vec2 home = floor(bent * 2.6);
+        for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
+            vec2 g = home + vec2(i, j);
+            vec2 drop = (g + 0.2 + 0.6 * vec2(hash(g + 5.3), hash(g + 9.1))) / 2.6;
+            when = min(when, 0.18 + 0.42 * hash(g + 2.7) + length(bent - drop) * 0.95);
+        }
+        when = clamp(when * (0.8 + 0.4 * fbm(w * 11.0)) + 0.03 * (hash(cell) - 0.5), 0.0, 0.96);
+        float since = p * 1.02 - when;
+        mask = step(0.0, since);
+        float wet = mask * exp(-max(since, 0.0) * 34.0) * (0.5 + 0.5 * hash(cell + 3.9));
+        add = mix(acc, hot, 0.25) * wet * 0.8 * (1.0 - smoothstep(0.9, 1.0, p));
     } else {
         // ---- fade: settle in from a slight zoom ----
         mask = p;

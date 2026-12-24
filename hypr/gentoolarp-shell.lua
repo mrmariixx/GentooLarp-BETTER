@@ -56,6 +56,7 @@ hl.layer_rule({ match = { namespace = "^quickshell-polkit$" }, blur = true, igno
 -- these animate themselves
 hl.layer_rule({ match = { namespace = "shotfreeze" }, no_anim = true })
 hl.layer_rule({ match = { namespace = "wallfade" }, no_anim = true })
+hl.layer_rule({ match = { namespace = "gentoolarp-papers" }, no_anim = true })
 hl.layer_rule({ match = { namespace = "^gentoolarp-setup$" }, no_anim = true })
 -- terminals are clear glass: only the wallpaper shows through, not the windows behind
 hl.window_rule({ match = { class = "^(foot|kitty|Alacritty|com.mitchellh.ghostty|gentoolarp-setup-demo)$" }, xray = true })
@@ -146,7 +147,11 @@ local function add(id, combo, label, action, opts, replace)
 end
 local function panel(id, combo, label, action) if not own.bar then add(id, combo, label, action) end end
 -- a config of your own gets these when the wizard was told it is a laptop
-local function media(id, combo, label, action, opts) if not own.bar or setup.media then add(id, combo, label, action, opts, true) end end
+local function media(id, combo, label, action, opts)
+	opts = opts or {}
+	opts.locked = true       -- on the lock screen too
+	if not own.bar or setup.media then add(id, combo, label, action, opts, true) end
+end
 local function window(id, combo, label, action, opts) if setup.windows then add(id, combo, label, action, opts) end end
 
 -- The wizard reads the next lines: keep one per shortcut, starting with id, keys and name.
@@ -155,6 +160,7 @@ panel("notifications", "SUPER + N", "Notifications", ipc("notifications toggle")
 panel("clipboard", "SUPER + C", "Clipboard history", ipc("clipboard toggle"))
 panel("media", "SUPER + I", "Media controls", ipc("media toggle"))
 panel("themes", "SUPER + P", "Themes", ipc("themes toggle"))
+panel("papers", "SUPER + W", "Wallpapers", ipc("papers toggle"))
 panel("screenshot", "Print", "Screenshot", script("screenshot"))
 panel("lock", "SUPER + L", "Lock", script("lock"))
 panel("gamemode", "SUPER + G", "Game mode", ipc("gamemode toggle"))

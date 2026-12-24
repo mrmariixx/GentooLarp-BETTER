@@ -18,8 +18,8 @@ local ORDER = { "SUPER", "CTRL", "ALT", "SHIFT" }
 -- "super + shift + q" -> "SUPER + SHIFT + q" (mods in a fixed order; compare lowercased)
 function shell_norm(keys)
 	local mods, held = {}, {}
-	for part in tostring(keys):gmatch("[^+]+") do
-		part = part:gsub("^%s+", ""):gsub("%s+$", "")
+	for piece in tostring(keys):gmatch("[^+]+") do
+		local part = piece:gsub("^%s+", ""):gsub("%s+$", "")       -- a loop's own variable is read-only since Lua 5.5
 		local m = MODS[part:upper()]
 		if m then mods[m] = true elseif part ~= "" then held[#held + 1] = part end
 	end

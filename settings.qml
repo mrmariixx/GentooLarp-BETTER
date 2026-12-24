@@ -117,7 +117,7 @@ ShellRoot {
               options: [["", "Automatic"], ["shell", "Built-in"], ["yin", "yin"], ["off", "Something else"]] },
             { yin: true, internal: true },
             { key: "shell.wallpaperEffect", label: "Transition", type: "choice",
-              options: [["wipe", "Wipe"], ["circle", "Circle"], ["ripple", "Ripple"], ["burn", "Burn"], ["pixel", "Pixel"], ["random", "Random"], ["none", "None"]] }
+              options: [["wipe", "Wipe"], ["circle", "Circle"], ["ripple", "Ripple"], ["burn", "Burn"], ["pixel", "Pixel"], ["paint", "Paint"], ["random", "Random"], ["none", "None"]] }
         ] },
         { id: "look", label: "Appearance", icon: 0xF0335, items: [
             { head: "Windows" },

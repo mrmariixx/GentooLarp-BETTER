@@ -22,6 +22,7 @@ QtObject {
         tooltips: true,         // a word about whatever on the bar is under the pointer
         wallpaper: "",          // who draws it: "shell", "yin", "off" for something else; empty finds out
         wallpaperEffect: "wipe",    // how a new one appears, see WallpaperFade.qml
+        wallpaperDir: "",       // where Super+W looks; empty: Wallpapers in your pictures folder
         volumeStep: 5,          // percent per scroll step, volume and brightness
         terminal: "",           // for terminal apps in the launcher; empty finds one
         browser: "",            // what the browser and files shortcuts open (scripts/open)

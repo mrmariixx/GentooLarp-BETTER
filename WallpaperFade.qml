@@ -20,7 +20,8 @@ Scope {
         burn:   { mode: 3, ms: 1400, easing: Easing.InOutSine },
         glitch: { mode: 4, ms: 850,  easing: Easing.Linear },
         wipe:   { mode: 5, ms: 950,  easing: Easing.InOutSine },
-        pixel:  { mode: 6, ms: 1100, easing: Easing.InOutSine }
+        pixel:  { mode: 6, ms: 1100, easing: Easing.InOutSine },
+        paint:  { mode: 7, ms: 2400, easing: Easing.InOutSine }
     })
 
     property string source: ""
@@ -85,7 +86,7 @@ Scope {
         target: "wallfade"
         // Plain crossfade (kept for older callers).
         function begin(path: string): void { fade.start(path, "fade") }
-        // effect: fade|circle|ripple|burn|glitch|wipe|pixel|random. x/y: global
+        // effect: fade|circle|ripple|burn|glitch|wipe|pixel|paint|random. x/y: global
         // logical point the circle/ripple grow from (-1 -1 = screen centre).
         function play(path: string, effect: string, accent: string, glow: string, x: real, y: real): void {
             fade.accent = accent

@@ -22,7 +22,7 @@ if [ "${1:-}" = packages ]; then
 	terms= uses= lean=
 	while :; do
 		case ${1:-} in
-		--accept=www-client/google-chrome=google-chrome | --accept=www-client/vivaldi=Vivaldi)
+		--accept=www-client/google-chrome=google-chrome | --accept=www-client/vivaldi=Vivaldi | --accept=vivaldi=Vivaldi)
 			terms="$terms ${1#--accept=}"
 			shift
 			;;
@@ -39,6 +39,17 @@ if [ "${1:-}" = packages ]; then
 		esac
 	done
 	[ $# -gt 0 ] || exit 1
+	distro=$(. /etc/os-release; echo "$ID ${ID_LIKE:-}")
+	case " $distro " in
+	*" arch "*)
+		for p; do
+			# only names: pacman would also take a repository's or a group's, but no option may slip in
+			case $p in -* | .* | *[!a-z0-9@_.+-]*) echo "not a package: $p" >&2; exit 1 ;; esac
+		done
+		# Not -Sy: that would be half an update
+		exec env LC_ALL=C pacman -S --needed --noconfirm --noprogressbar --color never "$@" </dev/null
+		;;
+	esac
 	for p; do
 		case $p in
 		# only by category and name: Portage would also take a file, Paludis a repository
@@ -47,7 +58,6 @@ if [ "${1:-}" = packages ]; then
 		*) echo "not a package: $p" >&2; exit 1 ;;
 		esac
 	done
-	distro=$(. /etc/os-release; echo "$ID ${ID_LIKE:-}")
 	case " $distro " in
 	*" gentoo "*)
 		# Portage remembers accepted licences and build options per package, for updates too

@@ -737,6 +737,10 @@ PanelWindow {
     }
 
     WallpaperFade {}
+    WallpaperPicker {
+        id: papers
+        fontFamily: bar.fontFamily
+    }
     RegionSelect {
         id: freeze
         hold: morphSpring.driver.running || widthSpring.driver.running || heightSpring.driver.running
@@ -750,6 +754,15 @@ PanelWindow {
         function next(): void { bar.moveTheme(1) }
         function prev(): void { bar.moveTheme(-1) }
         function apply(): void { bar.applyTheme() }
+    }
+    IpcHandler {
+        target: "papers"
+        function toggle(): void { if (!papers.open) { trayPopup.close(); sysMenu.close(); bar.closePanel() } papers.toggle() }
+        function close(): void { papers.close() }
+        function next(): void { papers.step(1) }
+        function prev(): void { papers.step(-1) }
+        function filter(name: string): void { papers.choose(name) }
+        function apply(): void { papers.put(papers.items[papers.cursor]?.path) }
     }
     // For admin.py
     IpcHandler {
@@ -898,6 +911,8 @@ PanelWindow {
         onTriggered: {
             colonVisible = !colonVisible
             const d = new Date()
+            // Nothing shows seconds: whatever hangs on the time is worked out once a minute
+            if (d.getMinutes() === currentTime.getMinutes() && Math.abs(d - currentTime) < 60000 && currentDay !== "") return
             currentTime = d
             const day = Qt.formatDate(d, "yyyy-MM-dd")
             if (day !== currentDay) {
@@ -921,7 +936,10 @@ PanelWindow {
         readonly property bool wanted: !bar.gaming || bar.mediaOpen || bar.osdOpen && bar.panel === "volume"
         onWantedChanged: { running = wanted; if (!wanted) bar.audioLevels = [] }
         stdout: SplitParser {
+            property string last: ""
             onRead: data => {
+                if (data === last && bar.audioLevels.length) return       // a held or silent frame draws nothing new
+                last = data
                 var silent = true
                 const levels = data.split(";").slice(0, 10).map(v => {
                     const level = parseInt(v) / 100 || 0
@@ -1457,8 +1475,8 @@ PanelWindow {
                         ClockText { text: clockRow.day24 ? Qt.formatDateTime(currentTime, "HH") : String(currentTime.getHours() % 12 || 12) }
                         ClockText {
                             text: ":"
+                            // at once: a fade keeps the bar and the blur behind it drawing for a third of the time
                             opacity: colonVisible ? 1.0 : 0.3
-                            Behavior on opacity { NumberAnimation { duration: 300 } }
                         }
                         ClockText { text: Qt.formatDateTime(currentTime, "mm") + (clockRow.day24 ? "" : currentTime.getHours() < 12 ? " AM" : " PM") }
                     }
@@ -1530,7 +1548,7 @@ PanelWindow {
                             sourceSize.height: 36
                             fillMode: Image.PreserveAspectFit
                             smooth: true
-                            onStatusChanged: if (status === Image.Error) Qt.callLater(() => Distro.broken = ShellConfig.logo)
+                            onStatusChanged: if (status === Image.Error) { const bad = Distro.picture; Qt.callLater(() => Distro.broken = Distro.broken.concat(bad)) }
                         }
                         Text {
                             anchors.centerIn: parent

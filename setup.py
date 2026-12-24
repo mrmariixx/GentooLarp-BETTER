@@ -88,6 +88,28 @@ FILES = [("nautilus", "GNOME Files"), ("thunar", "Thunar"), ("dolphin", "Dolphin
 # here and to scripts/setup-root. "apps" are [package, command, what it is like], "tools" are what
 # building the canvas or yin takes. An app that isn't free software has to be in CLOSED as well.
 PACKAGES = {
+    "arch": {       # CachyOS too, by its ID_LIKE. Only what is in the repositories, nothing from the AUR
+        "apps": {
+            "terminal": [("foot", "foot", "Small and quick"),
+                         ("kitty", "kitty", "Tabs, splits and pictures"),
+                         ("ghostty", "ghostty", "Modern, with many themes"),
+                         ("alacritty", "alacritty", "Fast and plain")],
+            "browser": [("firefox", "firefox", "The open classic"),
+                        ("chromium", "chromium", "What Chrome is made from"),
+                        ("vivaldi", "vivaldi", "Everything can be changed"),
+                        ("falkon", "falkon", "Light, from KDE"),
+                        ("qutebrowser", "qutebrowser", "Driven by the keyboard")],
+            "files": [("thunar", "thunar", "Light and simple"),
+                      ("dolphin", "dolphin", "Full of features, from KDE"),
+                      ("nautilus", "nautilus", "Clean, from GNOME"),
+                      ("pcmanfm-qt", "pcmanfm-qt", "Very light")],
+        },
+        "tools": {"git": "git", "make": "make", "g++": "gcc", "pkg-config": "pkgconf", "Hyprland headers": "hyprland",
+                  "python-evdev": "python-evdev", "meson": "meson", "wayland": "wayland",
+                  "wayland-protocols": "wayland-protocols", "ffmpeg": "ffmpeg", "libva": "libva",
+                  "libglvnd": "libglvnd", "nv-codec-headers": "ffnvcodec-headers",
+                  FFMPEG["cuda"]: "ffmpeg", FFMPEG["vaapi"]: "ffmpeg"},
+    },
     "gentoo": {
         "apps": {
             "terminal": [("gui-terms/foot", "foot", "Small and quick"),
@@ -139,6 +161,7 @@ CLOSED = {
     "www-client/vivaldi": ["Partly closed source, from Vivaldi Technologies: the interface can't be freely changed or shared.", "Vivaldi",
                            "https://vivaldi.com/privacy/vivaldi-end-user-license-agreement/"],
 }
+CLOSED["vivaldi"] = CLOSED["www-client/vivaldi"]        # as Arch and CachyOS call it
 # Programs that do the same job as the shell and get in its way
 RIVALS = {"waybar", "mako", "dunst", "swaync", "eww", "ags", "ironbar"}
 AGENTS = {"hyprpolkitagent", "polkit-gnome-au", "polkit-kde-auth", "polkit-mate-aut", "lxqt-policykit-", "lxpolkit"}
@@ -595,6 +618,21 @@ def processes():
     return out
 
 
+def other_shells():
+    """Desktop shells of somebody else's that run on Quickshell too, by the most telling part of their path.
+    There can only be one that shows notifications."""
+    out = set()
+    for pid in player.here(["qs", "quickshell"]):
+        words = read(f"/proc/{pid}/cmdline").split("\0")
+        if any(ROOT in w for w in words):
+            continue
+        which = next((b for a, b in zip(words, words[1:]) if a in ("-p", "--path", "-c", "--config")), "")
+        parts = [p for p in which.replace(HOME, "").split("/") if p and not p.startswith(".") and p not in ("etc", "usr", "xdg", "share", "local", "config", "quickshell")
+                 and not p.endswith(".qml")]
+        out.add(parts[0] if parts else "another Quickshell")
+    return out
+
+
 def canvas_info():
     missing = [c for c in ("git", "make", "g++", "pkg-config") if not shutil.which(c)]
     if not missing and run("pkg-config", "--exists", "hyprland")[0]:
@@ -740,7 +778,7 @@ def info():
         "actions": ours, "binds": foreign_binds(ours),
         "swipe": bool(re.search(r"^(?!\s*--)\s*hl\.gesture\(", main, re.M)),
         "canvas": canvas_info(), "yin": yin_info(), "externalBrightness": external_brightness(), "autologin": autologin(),
-        "rivals": sorted(running & RIVALS), "agent": bool(running & AGENTS), "pkexec": bool(shutil.which("pkexec")),
+        "rivals": sorted(running & RIVALS | other_shells()), "agent": bool(running & AGENTS), "pkexec": bool(shutil.which("pkexec")),
         "cliphist": bool(shutil.which("cliphist") and shutil.which("wl-paste")),
         "setup": load_json(os.path.join(CONFIG, "gentoolarp-setup.json")),
         "settings": load_json(os.path.join(CONFIG, "shell-settings.json")),
@@ -839,6 +877,9 @@ def install(wanted, accepted=(), uses=(), lean=False):
         step = re.search(r">>> (?:Emerging|Installing)(?: binary)? \((\d+) of (\d+)\) (?:[\w+-]+/)?([\w+.-]+?)(?:-\d[\w.-]*)?(?:::|\s|$)", line)
         if step:
             say("install", "busy", f"{step[3]}, {step[1]} of {step[2]}")
+        step = re.match(r"(?:\(\s*(\d+)/(\d+)\) )?(?:installing|upgrading|reinstalling) ([\w@.+-]+?)(?:\.\.\.|$)", line)       # pacman
+        if step:
+            say("install", "busy", step[3] + (f", {step[1]} of {step[2]}" if step[1] else ""))
     code = child.wait()
     if code == 0:
         return ""
@@ -848,6 +889,10 @@ def install(wanted, accepted=(), uses=(), lean=False):
     found = re.search(r"^(.+)\. All of it is in (\S+)$", text, re.M)       # install/cave.py
     if found:
         return f"{found[1]}. See {found[2]}"
+    if re.search(r"error: 404|failed retrieving file|target not found|could not satisfy dependencies", text):
+        return "Update the system first (sudo pacman -Syu), then try again"
+    if "unable to lock database" in text:
+        return "Another package manager is busy, try again when it is done"
     if re.search(r"USE changes are necessary|built with USE flags to satisfy|keyword changes|license changes|are masked|have been masked|REQUIRED_USE", text):
         need = re.search(r'to satisfy "?([^"\s]+)', text) or re.search(r"^[>=~]*([\w-]+/\S+ \S+)", text, re.M)
         return "Portage wants changes in /etc/portage first" + (": " + need[1].strip('".') if need else "")

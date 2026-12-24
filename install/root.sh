@@ -1,6 +1,6 @@
 #!/bin/sh
 # What needs root, in one go so there is one password to type. install.sh runs it:
-#   root.sh gentoo|exherbo USER PLAN-ONLY GRAPHICS-CARDS BINARY
+#   root.sh arch|gentoo|exherbo USER PLAN-ONLY GRAPHICS-CARDS BINARY
 set -eu
 umask 022
 [ "$(id -u)" = 0 ] || { echo "install.sh runs this" >&2; exit 1; }
@@ -31,8 +31,9 @@ if [ -z "$plan_only" ]; then
 	free=$(df -Pk /var | awk 'NR == 2 { print int($4 / 1048576) }')
 	need=25
 	[ "$binary" = 0 ] || need=12
+	[ "$distro" != arch ] || need=3
 	# carrying on, with a part of it there already
-	! grep -qsx "enough space" "$log" || need=5
+	[ "$distro" = arch ] || ! grep -qsx "enough space" "$log" || need=5
 	[ "$free" -ge "$need" ] || fail "It needs about $need GB on /var, and there is $free"
 	echo "enough space" >>"$log"
 fi

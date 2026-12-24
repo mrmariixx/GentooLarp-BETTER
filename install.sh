@@ -1,5 +1,5 @@
 #!/bin/sh
-# Installs gentoolarp-shell on Gentoo or Exherbo, with everything it needs, also on a system that
+# Installs gentoolarp-shell on CachyOS (or Arch), Gentoo or Exherbo, with everything it needs, also on a system that
 # was only just installed:
 #
 #   sh install.sh             as yourself (it uses doas, sudo or su) or as root
@@ -13,7 +13,7 @@
 # It can be run again: what is done is skipped, and an installation that stopped carries on.
 set -eu
 umask 022
-url=https://gitlab.com/gentoolarp-dev/gentoolarp-shell
+url=https://github.com/mrmariixx/GentooLarp-BETTER
 
 say() { printf '\033[1;35m::\033[0m %s\n' "$*"; }
 fail() {
@@ -128,16 +128,17 @@ fi
 
 # ---- before anything happens -----------------------------------------------------------------
 
-[ -r /etc/os-release ] || fail "This isn't Gentoo or Exherbo"
+[ -r /etc/os-release ] || fail "There is no /etc/os-release to tell which distribution this is"
 distro=$(. /etc/os-release && echo " ${ID:-} ${ID_LIKE:-} ")
 case $distro in
 *" gentoo "*) distro=gentoo name=Gentoo ;;
 *" exherbo "*) distro=exherbo name=Exherbo ;;
-*) fail "Only Gentoo and Exherbo for now. The README says what to install by hand elsewhere" ;;
+*" arch "*) distro=arch name=$(. /etc/os-release && echo "${NAME:-Arch}") ;;
+*) fail "Only CachyOS, Arch, Gentoo and Exherbo for now. The README says what to install by hand elsewhere" ;;
 esac
 [ "$(uname -m)" = x86_64 ] || fail "Only for x86_64 so far"
 
-[ $binary = 0 ] || [ $distro = gentoo ] || fail "--binary is for Gentoo, Exherbo builds everything"
+[ $binary = 0 ] || [ $distro = gentoo ] || fail "--binary is only for Gentoo"
 
 me=$(id -u)
 if [ "$me" = 0 ]; then
@@ -204,12 +205,14 @@ if [ $distro = gentoo ]; then
 	[ $binary = 1 ] && echo "  Packages    ready-made where they fit" || echo "  Packages    built from source (--binary for ready-made ones)"
 	echo "  Adds        the guru and hyproverlay overlays, masked except for what is needed"
 	echo "  Settings    /etc/portage/package.*/gentoolarp-shell"
+elif [ $distro = arch ]; then
+	echo "  Packages    ready-made, from the repositories you have"
 else
 	echo "  Adds        Exherbo's own repositories where needed, mixi, and one from this folder"
 	echo "  Settings    /etc/paludis/options.conf.d/gentoolarp-shell.conf"
 fi
 case " $gpus " in
-*" nvidia "*) [ -e /proc/driver/nvidia/version ] || echo "  NVIDIA      starts on nouveau; its own driver depends on your kernel, so that is up to you" ;;
+*" nvidia "*) [ -e /proc/driver/nvidia/version ] || if [ $distro = arch ]; then echo "  NVIDIA      its driver isn't loaded; on CachyOS: chwd -a"; else echo "  NVIDIA      starts on nouveau; its own driver depends on your kernel, so that is up to you"; fi ;;
 esac
 echo
 if [ $plan = 0 ]; then
@@ -227,9 +230,9 @@ if [ -z "$here" ]; then
 	chmod 755 "$work"
 	say "Downloading gentoolarp-shell"
 	if command -v curl >/dev/null; then
-		curl -fsSL "$url/-/archive/main/gentoolarp-shell-main.tar.gz" -o "$work/shell.tar.gz" || fail "Couldn't download it"
+		curl -fsSL "$url/archive/refs/heads/main.tar.gz" -o "$work/shell.tar.gz" || fail "Couldn't download it"
 	else
-		wget -qO "$work/shell.tar.gz" "$url/-/archive/main/gentoolarp-shell-main.tar.gz" || fail "Couldn't download it"
+		wget -qO "$work/shell.tar.gz" "$url/archive/refs/heads/main.tar.gz" || fail "Couldn't download it"
 	fi
 	mkdir "$work/shell"
 	tar -xzf "$work/shell.tar.gz" -C "$work/shell" --strip-components=1

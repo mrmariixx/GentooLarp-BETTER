@@ -42,6 +42,7 @@ BrightnessOsd 1.0 BrightnessOsd.qml
 Brightness 1.0 Brightness.qml
 SunDot 1.0 SunDot.qml
 ThemeStudio 1.0 ThemeStudio.qml
+WallpaperPicker 1.0 WallpaperPicker.qml
 ColorWheel 1.0 ColorWheel.qml
 ValueBox 1.0 ValueBox.qml
 PercentLine 1.0 PercentLine.qml

@@ -24,7 +24,7 @@ def got(*names):
 
 
 def installed_apps():
-    if os.environ.get("TRY_REAL_APPS"):
+    if os.environ.get("TRY_REAL_APPS") or not shutil.which("foot"):
         found = real_apps()
     else:
         found = {"terminal": [["foot", "Foot"]], "browser": [], "files": []}

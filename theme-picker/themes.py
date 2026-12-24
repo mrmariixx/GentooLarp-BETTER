@@ -61,7 +61,8 @@ HEX = re.compile(r'^#[0-9a-fA-F]{6}$')
 VALUE = re.compile(r'^(#?[0-9a-fA-F]{6}|rgba\([0-9a-fA-F]{8}\))$')
 SWITCHER = HOME / '.local/bin/theme-switch'
 HOOK = THEMES / 'on-switch'
-EFFECTS = ('fade','circle','ripple','burn','glitch','wipe','pixel','random')
+EFFECTS = ('fade','circle','ripple','burn','glitch','wipe','pixel','paint','random')
+PICKED = 'picked-wallpaper'      # the theme made from whatever was chosen in WallpaperPicker.qml
 
 def thumbnail(video, width=1000):
     if video is None:
@@ -194,12 +195,58 @@ def still(paper):
         temp.rename(dest)
     return str(dest)
 
+def fitted(paper):
+    """A copy of a video made for bigger screens than there are here: less to decode and less memory.
+    It is made in the background, so the wallpaper is the original until the next time it is put on."""
+    if paper is None or paper.suffix.lower() not in VIDEO or paper.suffix.lower() == '.gif':
+        return paper
+    try:
+        about = json.loads(quiet('ffprobe','-v','error','-select_streams','v:0','-show_entries',
+                                 'stream=width,height,pix_fmt:format=duration','-of','json',str(paper)) or '{}')
+        stream = about['streams'][0]
+        width,height = int(stream['width']),int(stream['height'])
+        # HDR stays as it is, and a whole film isn't worth it
+        if stream.get('pix_fmt') not in ('yuv420p','yuvj420p') or float(about['format']['duration']) > 180:
+            return paper
+        need = 0
+        for m in json.loads(quiet('hyprctl','monitors','-j') or '[]'):
+            w,h = (m['height'],m['width']) if m['transform'] % 2 else (m['width'],m['height'])
+            need = max(need,w/width,h/height)
+    except (KeyError, IndexError, TypeError, ValueError):
+        return paper
+    if not 0 < need < 0.85:
+        return paper
+    wide,high = (round(side*need/2)*2 for side in (width,height))
+    folder = STATE/'fitted'
+    key = hashlib.sha256(os.fsencode(f'{paper}:{paper.stat().st_mtime_ns}:{paper.stat().st_size}')).hexdigest()[:24]
+    dest = folder/f'{key}-{wide}x{high}.mp4'
+    if dest.exists():
+        dest.touch()
+        return dest
+    part = dest.with_suffix('.part.mp4')
+    try:
+        folder.mkdir(parents=True,exist_ok=True)
+        # ten are plenty; the ones not used for longest go
+        for old in sorted(folder.glob('*.mp4'),key=lambda f:f.stat().st_mtime,reverse=True)[10:]:
+            old.unlink(missing_ok=True)
+        if not part.exists() or time.time() - part.stat().st_mtime > 900:
+            part.touch()
+            spawn('nice','-n','19','sh','-c','for how in "h264_nvenc -preset p6 -cq 20" "libx264 -preset medium -crf 19 -threads 4"; do '
+                  'ffmpeg -nostdin -loglevel error -y -i "$1" -an -vf "scale=$4:$5:flags=lanczos" -c:v $how -pix_fmt yuv420p -movflags +faststart "$2" '
+                  '&& mv "$2" "$3" && exit; done; rm -f "$2"','fitted',str(paper),str(part),str(dest),str(wide),str(high))
+    except OSError:
+        pass
+    return paper
+
 def paint(paper, colors, fade=True):
     """Show a wallpaper: the still sweeps over the old one, then the player changes underneath."""
     who = player()
     STATE.mkdir(parents=True,exist_ok=True)
     if who and paper is not None and paper.suffix.lower() in FOREIGN:
         paper = Path(still(paper) or paper)
+    original = paper
+    if who == 'shell':
+        paper = fitted(paper)
     (STATE/'wallpaper').write_text(str(paper or '') + '\n')
     if not who:
         return
@@ -210,7 +257,7 @@ def paint(paper, colors, fade=True):
         effect = option('wallpaperEffect','wipe')
         faded = False
         if fade and effect in EFFECTS and (wall.runs(who) or wall.shell_runs()):
-            first = still(paper)
+            first = still(original)
             spot = (quiet('hyprctl','cursorpos') or '-1, -1').split(',')
             if first and bar('wallfade','play',first,effect,colors.get('barAccent','#ffffff'),colors.get('fg','#ffffff'),spot[0].strip(),spot[-1].strip()) is not None:
                 faded = True
@@ -423,6 +470,96 @@ def remove(name):
     shutil.move(str(folder),str(trash/'files'/dest))
     return {'ok':True}
 
+# ---- all wallpapers at once (WallpaperPicker.qml) ---------------------------------------------
+
+def group(thumb):
+    """Which of the picker's colours a wallpaper belongs to."""
+    seen = [palette.lch(*p) for p in palette.pixels(thumb,False)]
+    if sum(c for _,c,_ in seen)/len(seen) < 0.022:
+        return 'grey'
+    hue = palette.parse(palette.accents(thumb,False)[0])[2]
+    return next((name for name,end in (('pink',10),('red',42),('orange',80),('yellow',118),('green',185),('blue',282),('purple',325)) if hue < end),'pink')
+
+def paper_files():
+    """The live ones that came with the shell and of your own themes, then your folder."""
+    out = [w for name,f in sorted(theme_folders().items()) if name != PICKED and (w := wallpaper(f))]
+    chosen = str(option('wallpaperDir') or '')
+    folder = Path(chosen).expanduser() if chosen else (user_folder('PICTURES','Pictures') or HOME)/'Wallpapers'
+    if folder.is_dir():
+        out += sorted((p for p in folder.iterdir() if p.suffix.lower() in VIDEO+PICTURE and p.name[0] != '.' and p.is_file()),key=lambda p: p.name.lower())
+    return out
+
+def papers():
+    """The whole list at once, with the thumbnails that are there; the others follow, a line each."""
+    STATE.mkdir(parents=True,exist_ok=True)
+    store = STATE/'papers.json'
+    try:
+        known = json.loads(read(store) or '{}')
+    except ValueError:
+        known = {}
+    files,keys = paper_files(),{}
+    for p in files:
+        about = p.stat()
+        keys[p] = f'{p}:{about.st_mtime_ns}:{about.st_size}'
+    def there(p):
+        found = known.get(keys[p])
+        return found if found and Path(urllib.parse.unquote(found[0][7:])).exists() else None
+    name = read(STATE/'current-name')
+    folder = theme_folders().get(name)
+    current = read(STATE/'picked') if name == PICKED else str(folder and wallpaper(folder) or '')
+    video = lambda p: p.suffix.lower() in VIDEO
+    print(json.dumps({'current':current,'thumbs':{str(p):t for p in files if (t := there(p))},
+                      'papers':[{'path':str(p),'name':p.stem,'video':video(p),'clip':clip(p) if video(p) else ''} for p in files]}),flush=True)
+    def make(p):
+        thumb = thumbnail(p,900)
+        try:
+            return p,[thumb,group(Path(urllib.parse.unquote(thumb[7:])))] if thumb else None
+        except (OSError, ValueError, subprocess.SubprocessError):
+            return p,[thumb,'grey']
+    todo = [p for p in files if not there(p)]
+    kept = {keys[p]:t for p in files if (t := there(p))}
+    with ThreadPoolExecutor(4) as pool:
+        for p,found in pool.map(make,todo):
+            if found:
+                kept[keys[p]] = found
+                print(json.dumps({'path':str(p),'thumb':found[0],'group':found[1]}),flush=True)
+    if todo or kept.keys() != known.keys():
+        fd,temp = tempfile.mkstemp(dir=STATE)
+        with os.fdopen(fd,'w') as f:
+            json.dump(kept,f)
+        os.replace(temp,store)
+
+def put(file):
+    """Any picture or video as the wallpaper, with the shell in its colours."""
+    path = media(file)
+    for name,folder in theme_folders().items():
+        if name != PICKED and path.parent == folder.resolve():
+            return apply(name)
+    text = json.dumps(palette.colours(palette.accents(path,path.suffix.lower() in VIDEO)[0]),indent=2)+'\n'
+    STATE.mkdir(parents=True,exist_ok=True)
+    THEMES.mkdir(parents=True,exist_ok=True)
+    with turn():
+        part = Path(tempfile.mkdtemp(prefix='.new-',dir=THEMES))
+        old = part.with_name(part.name.replace('.new-','.old-'))
+        try:
+            # a copy of its own, so that it stays when the file goes; named after it, so that the player notices
+            mark = hashlib.sha256(os.fsencode(str(path))).hexdigest()[:10]
+            subprocess.run(['cp','-p','--reflink=auto','--',str(path),str(part/(mark+path.suffix.lower()))],check=True)
+            (part/'colors.json').write_text(text)
+            (part/'title').write_text('Super+W\n')
+            part.chmod(0o755)
+            if (THEMES/PICKED).exists():
+                (THEMES/PICKED).rename(old)
+            part.rename(THEMES/PICKED)
+        finally:
+            shutil.rmtree(part,ignore_errors=True)
+        try:
+            put_on(PICKED,THEMES/PICKED,text,False)
+        finally:
+            shutil.rmtree(old,ignore_errors=True)
+        (STATE/'picked').write_text(str(path)+'\n')
+    return {'ok':True,'name':PICKED}
+
 # ---- choosing a file --------------------------------------------------------------------------
 
 def user_folder(name, default):
@@ -464,12 +601,12 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__,formatter_class=argparse.RawDescriptionHelpFormatter)
     actions = {'list':catalog,'apply':apply,'start':start,'pause':lambda: pause(True),'resume':lambda: pause(False),'suggest':suggest,
                'palette':lambda c: {'ok':True,'colors':palette.colours(c)},'create':create,
-               'save':lambda n: save(n,json.load(sys.stdin)),'rename':rename,'remove':remove,'browse':browse,'thumbs':thumbs}
+               'save':lambda n: save(n,json.load(sys.stdin)),'rename':rename,'remove':remove,'browse':browse,'thumbs':thumbs,'papers':papers,'put':put}
     parser.add_argument('action',choices=list(actions))
     parser.add_argument('args',nargs='*')
     # what follows the action is never an option, whatever a theme or file is called
     given = argparse.Namespace(action=sys.argv[1],args=sys.argv[2:]) if sys.argv[1:2] and sys.argv[1] in actions else parser.parse_args()
-    if given.action == 'apply':
+    if given.action in ('apply','put'):
         # Closing Settings kills what it started: a switch is finished regardless, by a process of its own.
         child = os.fork()
         if child:
