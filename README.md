@@ -89,7 +89,7 @@ read the keyboard and mouse directly.
 | Super+I | Media controls |
 | Super+G | Game mode |
 | Super+L | Lock |
-| Super+T, Super+Return | Terminal |
+| Super+Return | Terminal |
 | Super+B, Super+E | Browser, files |
 | Super+N, Super+V | Network, volume |
 | Super+Q, Super+Escape | Close window |

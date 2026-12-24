@@ -10,5 +10,6 @@ require("config/keybinds")
 -- The shell: bar, blur and its shortcuts, then the ones in config/shell.lua
 dofile(os.getenv("HOME") .. "/.config/quickshell/hypr/gentoolarp-shell.lua")
 require("config/shell")
+require("config/canvas")
 -- Settings from the shell's Settings window. Keep this at the end so they win.
 pcall(dofile, os.getenv("HOME") .. "/.config/hypr/shell-settings.lua")

@@ -5,7 +5,7 @@ return {
   autostart = { polkit = true, clipboard = true, lock = false },
   own = {},
   windows = false,
-  borders = false,
+  borders = true,
   swipe = false,
   monitors = {},
   canvas = { enabled = false },
