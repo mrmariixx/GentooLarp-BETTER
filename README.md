@@ -6,6 +6,14 @@ It is [gentoolarp-shell](https://gitlab.com/gentoolarp-dev/gentoolarp-shell), a 
 bar turns into the app menu, the notifications, the screenshot editor and everything else, with the changes
 below and my own Hyprland dotfiles on top.
 
+![Every wallpaper at once, with Super+W](docs/screenshots/papers.jpg)
+
+| | |
+| --- | --- |
+| ![Desktop](docs/screenshots/desktop.jpg) The bar and a live wallpaper | ![Infinite canvas](docs/screenshots/canvas.jpg) The infinite canvas, zoomed out |
+| ![Themes](docs/screenshots/themes.jpg) Themes | ![Calendar](docs/screenshots/calendar.jpg) Calendar |
+| ![Terminal](docs/screenshots/terminal.jpg) Alacritty and Fastfetch | |
+
 ## What is better
 
 **New**
@@ -59,6 +67,14 @@ sudo pacman -S --needed alacritty pavucontrol networkmanager playerctl qt6ct fas
 
 The keyboard layout is `us`, and every screen runs at its own best mode at 100%. Change that in
 `~/.config/hypr/config/settings.lua` and `monitors.lua`.
+
+### Infinite canvas (optional)
+
+Made by [sarodscommits](https://codeberg.org/sarodscommits/hyprland-infinite-canvas). Switch it on in the setup
+wizard: logo > Settings > Shell > Setup wizard. It is downloaded and built there. Then `Super+Y` turns a
+workspace into a canvas and back, and `Super+Space+Z`, `X` and `C` zoom out, in and back to normal. Panning and
+zooming with the mouse (`Super+Alt`) needs your user in the `input` group, which lets every program you run
+read the keyboard and mouse directly.
 
 ## Shortcuts in my dotfiles
 
