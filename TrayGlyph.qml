@@ -20,7 +20,7 @@ Item {
     width: size
     height: size
 
-    Rectangle {
+    Glow {
         anchors.centerIn: parent
         width: glyph.size + 6
         height: width
@@ -29,8 +29,7 @@ Item {
         visible: glyph.halo
         opacity: glyph.hovered ? 0.42 : 0.2
         Behavior on opacity { NumberAnimation { duration: 180 } }
-        layer.enabled: true
-        layer.effect: MultiEffect { blurEnabled: true; blur: 1.0; blurMax: 16 }
+        soft: 16
     }
 
     IconImage {
@@ -44,7 +43,7 @@ Item {
         layer.effect: MultiEffect { blurEnabled: true; blur: 1.0; blurMax: 20; saturation: 0.4; brightness: 0.1 }
     }
 
-    Rectangle {
+    Glow {
         id: ring
         anchors.centerIn: parent
         width: glyph.size + 10
@@ -55,8 +54,7 @@ Item {
         property real level: 0.3
         opacity: glyph.attention ? level : 0
         Behavior on opacity { NumberAnimation { duration: 300 } }
-        layer.enabled: true
-        layer.effect: MultiEffect { blurEnabled: true; blur: 1.0; blurMax: 16 }
+        soft: 16
         SequentialAnimation {
             running: glyph.attention
             loops: Animation.Infinite

@@ -11,7 +11,7 @@ FloatingWindow {
     readonly property var t: Theme.colors
     readonly property string mono: "JetBrainsMono Nerd Font"
 
-    title: ["Clock", "This computer", "Colours"][kind % 3]
+    title: [Lang.t("Clock"), Lang.t("This computer"), Lang.t("Colours")][kind % 3]
     implicitWidth: 560
     implicitHeight: 380
     color: Qt.alpha(Qt.darker(t.bgDark ?? "#202020", 2.6), 0.72)
@@ -36,7 +36,7 @@ FloatingWindow {
             }
             Text {
                 anchors.horizontalCenter: parent.horizontalCenter
-                text: Qt.formatDate(clock.date, "dddd d MMMM")
+                text: Lang.date(clock.date, "dddd d MMMM")
                 font { family: win.mono; pixelSize: 15 }
                 color: win.t.textSecondary ?? "white"
             }

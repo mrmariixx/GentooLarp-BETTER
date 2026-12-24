@@ -192,7 +192,9 @@ def restart():
     stop()
     # Started by Hyprland, so it doesn't hang off this window
     # MALLOC_CONF as in hypr/gentoolarp-shell.lua
-    command = 'exec env "MALLOC_CONF=${MALLOC_CONF:-narenas:2,background_thread:true,dirty_decay_ms:1000,muzzy_decay_ms:0}" qs -p ' + shlex.quote(SHELL)
+    # and the password prompt, where the bar had it: this came from the bar, so its environment did too
+    polkit = 'GENTOOLARP_POLKIT=1 ' if os.environ.get('GENTOOLARP_POLKIT') == '1' else ''
+    command = f'exec env {polkit}' '"MALLOC_CONF=${MALLOC_CONF:-narenas:2,background_thread:true,dirty_decay_ms:1000,muzzy_decay_ms:0}" qs -p ' + shlex.quote(SHELL)
     out = run("hyprctl", "dispatch", f"hl.dsp.exec_cmd({json.dumps(command, ensure_ascii=False)})", check=False)
     if "ok" not in out.split():
         run("hyprctl", "dispatch", "exec", command, check=False)

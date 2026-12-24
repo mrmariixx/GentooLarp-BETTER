@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Effects
 import Quickshell.Hyprland
 
 // Workspace lights for the middle of the bar, glowing in the theme's colour.
@@ -55,7 +54,7 @@ Item {
             height: workspaces.height
 
             // Wide halo
-            Rectangle {
+            Glow {
                 anchors.centerIn: parent
                 width: 26
                 height: 26
@@ -64,15 +63,10 @@ Item {
                 opacity: 0.6 * light.glowing + (hover.containsMouse ? 0.4 : 0)
                 visible: opacity > 0.01
                 Behavior on opacity { NumberAnimation { duration: 380; easing.type: Easing.OutCubic } }
-                layer.enabled: true
-                layer.effect: MultiEffect {
-                    blurEnabled: true
-                    blur: 1.0
-                    blurMax: 30
-                }
+                soft: 30
             }
             // Tight inner glow
-            Rectangle {
+            Glow {
                 anchors.centerIn: parent
                 width: 15
                 height: 15
@@ -81,12 +75,7 @@ Item {
                 opacity: 0.6 * light.glowing
                 visible: opacity > 0.01
                 Behavior on opacity { NumberAnimation { duration: 380; easing.type: Easing.OutCubic } }
-                layer.enabled: true
-                layer.effect: MultiEffect {
-                    blurEnabled: true
-                    blur: 1.0
-                    blurMax: 10
-                }
+                soft: 10
             }
 
             Rectangle {
@@ -149,34 +138,24 @@ Item {
         Behavior on opacity { NumberAnimation { duration: 240 } }
 
         // Wide halo
-        Rectangle {
+        Glow {
             anchors.centerIn: parent
             width: parent.width + 26
             height: 32
             radius: 16
             color: workspaces.accent
             opacity: 0.65
-            layer.enabled: true
-            layer.effect: MultiEffect {
-                blurEnabled: true
-                blur: 1.0
-                blurMax: 36
-            }
+            soft: 36
         }
         // Tight inner glow
-        Rectangle {
+        Glow {
             anchors.centerIn: parent
             width: parent.width + 8
             height: parent.height + 8
             radius: height / 2
             color: Qt.lighter(workspaces.accent, 1.35)
             opacity: 0.7
-            layer.enabled: true
-            layer.effect: MultiEffect {
-                blurEnabled: true
-                blur: 1.0
-                blurMax: 12
-            }
+            soft: 12
         }
         Rectangle {
             anchors.fill: parent

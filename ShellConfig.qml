@@ -10,6 +10,7 @@ QtObject {
     id: config
 
     readonly property var defaults: ({
+        language: "",           // "it", "de"...: one from Lang.qml; empty follows the system
         monitor: "",            // output the bar sits on, e.g. "DP-1"; empty lets Hyprland pick
         workspaces: 9,          // lights in the middle of the bar
         clock24h: true,
@@ -20,6 +21,10 @@ QtObject {
         brightness: true,       // sun on the bar, when a screen can be controlled
         battery: true,          // battery level, on a laptop
         tooltips: true,         // a word about whatever on the bar is under the pointer
+        lite: false,            // least work: a still bar, no audio wave on it, the clock's colon doesn't blink
+        liveWallpaper: true,    // off: a live one stands still, as a picture, and its player is gone
+        blur: true,             // off: Hyprland's blur stays off, whatever its config says
+        animations: true,       // and its animations
         wallpaper: "",          // who draws it: "shell", "yin", "off" for something else; empty finds out
         wallpaperEffect: "wipe",    // how a new one appears, see WallpaperFade.qml
         wallpaperDir: "",       // where Super+W looks; empty: Wallpapers in your pictures folder
@@ -37,6 +42,7 @@ QtObject {
     property string unreadable: ""  // the file's text when it isn't valid; kept as config.json.broken before a change replaces it
     property var trial: ({})        // shown without being saved, while the setup wizard is open
 
+    readonly property string language: String(value("language"))
     readonly property string monitor: String(value("monitor"))
     readonly property int workspaces: Math.max(1, Math.min(10, parseInt(value("workspaces")) || defaults.workspaces))
     readonly property bool clock24h: value("clock24h") !== false
@@ -47,6 +53,10 @@ QtObject {
     readonly property bool brightness: value("brightness") !== false
     readonly property bool battery: value("battery") !== false
     readonly property bool tooltips: value("tooltips") !== false
+    readonly property bool lite: value("lite") === true
+    readonly property bool liveWallpaper: value("liveWallpaper") !== false
+    readonly property bool blur: value("blur") !== false
+    readonly property bool animations: value("animations") !== false
     readonly property string wallpaper: String(value("wallpaper"))
     readonly property int volumeStep: Math.max(1, Math.min(20, parseInt(value("volumeStep")) || defaults.volumeStep))
     readonly property string terminal: String(value("terminal"))
@@ -86,6 +96,20 @@ QtObject {
     }
     function reset(key) { set(key, defaults[key]) }
 
+    // at once: until the file says it is loaded, whoever starts would act on the defaults
+    Component.onCompleted: read()
+    function read() {
+        const text = file.text()
+        try {
+            const data = JSON.parse(text || "{}")
+            if (!data || typeof data !== "object" || Array.isArray(data)) throw new Error("not a list of settings")
+            saved = data
+            unreadable = ""
+        } catch (e) {
+            console.warn("config.json:", e.message)     // keep the last good values
+            unreadable = text
+        }
+    }
     property FileView file: FileView {
         path: Quickshell.shellPath("config.json")
         blockLoading: true
@@ -93,16 +117,6 @@ QtObject {
         watchChanges: true
         printErrors: false
         onFileChanged: reload()
-        onLoaded: {
-            try {
-                const data = JSON.parse(text() || "{}")
-                if (!data || typeof data !== "object" || Array.isArray(data)) throw new Error("not a list of settings")
-                config.saved = data
-                config.unreadable = ""
-            } catch (e) {
-                console.warn("config.json:", e.message)     // keep the last good values
-                config.unreadable = text()
-            }
-        }
+        onLoaded: config.read()
     }
 }

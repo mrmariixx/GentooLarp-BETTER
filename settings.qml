@@ -25,7 +25,7 @@ ShellRoot {
     readonly property string mainConfig: hyprDir + (lua ? "/hyprland.lua" : "/hyprland.conf")
     readonly property string dataFile: hyprDir + "/shell-settings.json"
     readonly property string outFile: hyprDir + (lua ? "/shell-settings.lua" : "/shell-settings.conf")
-    readonly property string windowTitle: "Shell Settings"
+    readonly property string windowTitle: Lang.t("Shell Settings")
 
     FileView {
         id: luaConf
@@ -73,126 +73,127 @@ ShellRoot {
         printErrors: false
         // writes are async: reload only once the new file is on disk, or Hyprland re-reads the old values
         onSaved: if (app.reloadAfterSave) { app.reloadAfterSave = false; reloader.running = true }
-        onSaveFailed: (err) => { app.reloadAfterSave = false; app.flash("Couldn't save " + app.outFile + ": " + err, true) }
+        onSaveFailed: (err) => { app.reloadAfterSave = false; app.flash(Lang.t("Couldn't save ") + app.outFile + ": " + err, true) }
     }
     Connections {
         target: ShellConfig.file
-        function onSaveFailed(err) { app.flash("Couldn't save " + ShellConfig.file.path + ": " + err, true) }
+        function onSaveFailed(err) { app.flash(Lang.t("Couldn't save ") + ShellConfig.file.path + ": " + err, true) }
     }
 
     // ---- the settings -------------------------------------------------------------------
     // key = Hyprland option path with dots (getoption uses colons).
     readonly property var pages: [
-        { id: "shell", label: "Shell", icon: 0xF08C6, items: [
-            { action: "setup", label: "Setup wizard", button: "Open" },
-            { action: "firstboot", label: "First boot", desc: "Super+Shift+Esc ends it", button: "Try", firstBoot: true },
-            { head: "Bar" },
-            { key: "shell.monitor", label: "Monitor", type: "choice", monitorNames: true },
-            { key: "shell.workspaces", label: "Workspaces", type: "int", min: 1, max: 10 },
-            { key: "shell.clock24h", label: "24-hour clock", type: "bool" },
-            { key: "shell.stats", label: "System readings", type: "bool" },
-            { key: "shell.statMemory", label: "Memory", type: "bool", needs: "shell.stats" },
+        { id: "shell", label: Lang.t("Shell"), icon: 0xF08C6, items: [
+            { action: "setup", label: Lang.t("Setup wizard"), button: Lang.t("Open") },
+            { action: "firstboot", label: Lang.t("First boot"), desc: Lang.t("Super+Shift+Esc ends it"), button: Lang.t("Try"), firstBoot: true },
+            { key: "shell.language", label: Lang.t("Language"), type: "choice", options: [["", Lang.t("Automatic")]].concat(Lang.all) },
+            { head: Lang.t("Bar") },
+            { key: "shell.monitor", label: Lang.t("Monitor"), type: "choice", monitorNames: true },
+            { key: "shell.workspaces", label: Lang.t("Workspaces"), type: "int", min: 1, max: 10 },
+            { key: "shell.clock24h", label: Lang.t("24-hour clock"), type: "bool" },
+            { key: "shell.stats", label: Lang.t("System readings"), type: "bool" },
+            { key: "shell.statMemory", label: Lang.t("Memory"), type: "bool", needs: "shell.stats" },
             { key: "shell.statCpu", label: "CPU", type: "bool", needs: "shell.stats" },
-            { key: "shell.statTemp", label: "Temperature", type: "bool", needs: "shell.stats" },
-            { key: "shell.brightness", label: "Brightness", type: "bool" },
-            { key: "shell.battery", label: "Battery", type: "bool" },
-            { key: "shell.tooltips", label: "Descriptions on hover", type: "bool" },
-            { key: "shell.volumeStep", label: "Scroll step", type: "int", min: 1, max: 20, unit: "%" },
-            { head: "Left alone" },
-            { key: "shell.lockAfter", label: "Lock after", desc: "0 never locks", type: "int", min: 0, max: 60, unit: "min" },
-            { key: "shell.screenOffAfter", label: "Screens off after", desc: "0 keeps them on", type: "int", min: 0, max: 60, unit: "min" },
-            { head: "Apps & files" },
-            { key: "shell.terminal", label: "Terminal", desc: "e.g. kitty", type: "text" },
-            { key: "shell.browser", label: "Browser", type: "text" },
-            { key: "shell.files", label: "File manager", type: "text" },
-            { key: "shell.screenshotDir", label: "Screenshots folder", type: "text" },
-            { key: "shell.logo", label: "Logo", type: "text" },
-            { head: "Saved in" },
+            { key: "shell.statTemp", label: Lang.t("Temperature"), type: "bool", needs: "shell.stats" },
+            { key: "shell.brightness", label: Lang.t("Brightness"), type: "bool" },
+            { key: "shell.battery", label: Lang.t("Battery"), type: "bool" },
+            { key: "shell.tooltips", label: Lang.t("Descriptions on hover"), type: "bool" },
+            { key: "shell.volumeStep", label: Lang.t("Scroll step"), type: "int", min: 1, max: 20, unit: "%" },
+            { head: Lang.t("Left alone") },
+            { key: "shell.lockAfter", label: Lang.t("Lock after"), desc: Lang.t("0 never locks"), type: "int", min: 0, max: 60, unit: "min" },
+            { key: "shell.screenOffAfter", label: Lang.t("Screens off after"), desc: Lang.t("0 keeps them on"), type: "int", min: 0, max: 60, unit: "min" },
+            { head: Lang.t("Apps & files") },
+            { key: "shell.terminal", label: Lang.t("Terminal"), desc: Lang.t("e.g. kitty"), type: "text" },
+            { key: "shell.browser", label: Lang.t("Browser"), type: "text" },
+            { key: "shell.files", label: Lang.t("File manager"), type: "text" },
+            { key: "shell.screenshotDir", label: Lang.t("Screenshots folder"), type: "text" },
+            { key: "shell.logo", label: Lang.t("Logo"), type: "text" },
+            { head: Lang.t("Saved in") },
             { about: true }
         ] },
-        { id: "themes", label: "Themes", icon: 0xF03D8, items: [
+        { id: "themes", label: Lang.t("Themes"), icon: 0xF03D8, items: [
             { studio: true },
-            { head: "Wallpaper" },
-            { key: "shell.wallpaper", label: "Shown by", type: "choice", internal: true,
-              options: [["", "Automatic"], ["shell", "Built-in"], ["yin", "yin"], ["off", "Something else"]] },
+            { head: Lang.t("Wallpaper") },
+            { key: "shell.wallpaper", label: Lang.t("Shown by"), type: "choice", internal: true,
+              options: [["", Lang.t("Automatic")], ["shell", Lang.t("Built-in")], ["yin", "yin"], ["off", Lang.t("Something else")]] },
             { yin: true, internal: true },
-            { key: "shell.wallpaperEffect", label: "Transition", type: "choice",
-              options: [["wipe", "Wipe"], ["circle", "Circle"], ["ripple", "Ripple"], ["burn", "Burn"], ["pixel", "Pixel"], ["paint", "Paint"], ["random", "Random"], ["none", "None"]] }
+            { key: "shell.wallpaperEffect", label: Lang.t("Transition"), type: "choice",
+              options: [["wipe", Lang.t("Wipe")], ["circle", Lang.t("Circle")], ["ripple", Lang.t("Ripple")], ["burn", Lang.t("Burn")], ["pixel", Lang.t("Pixel")], ["paint", Lang.t("Paint")], ["random", Lang.t("Random")], ["none", Lang.t("None")]] }
         ] },
-        { id: "look", label: "Appearance", icon: 0xF0335, items: [
-            { head: "Windows" },
-            { key: "general.gaps_in", label: "Inner gaps", type: "int", min: 0, max: 40, unit: "px" },
-            { key: "general.gaps_out", label: "Outer gaps", type: "int", min: 0, max: 80, unit: "px" },
-            { key: "general.border_size", label: "Border width", type: "int", min: 0, max: 10, unit: "px" },
-            { key: "decoration.rounding", label: "Corner radius", type: "int", min: 0, max: 40, unit: "px" },
-            { key: "decoration.rounding_power", label: "Corner shape", desc: "2 is round, higher is squarer", type: "float", min: 1, max: 10, step: 0.1 },
-            { head: "Transparency" },
-            { key: "decoration.active_opacity", label: "Focused window", type: "float", min: 0.3, max: 1, step: 0.01, percent: true },
-            { key: "decoration.inactive_opacity", label: "Other windows", type: "float", min: 0.3, max: 1, step: 0.01, percent: true },
-            { key: "decoration.dim_inactive", label: "Dim unfocused windows", type: "bool" },
-            { head: "Blur" },
-            { key: "decoration.blur.enabled", label: "Blur behind windows", type: "bool" },
-            { key: "decoration.blur.size", label: "Blur size", type: "int", min: 1, max: 20, needs: "decoration.blur.enabled" },
-            { key: "decoration.blur.passes", label: "Blur passes", type: "int", min: 1, max: 6, needs: "decoration.blur.enabled" },
-            { key: "decoration.blur.vibrancy", label: "Vibrancy", type: "float", min: 0, max: 1, step: 0.01, percent: true, needs: "decoration.blur.enabled" },
-            { head: "Shadows & motion" },
-            { key: "decoration.shadow.enabled", label: "Window shadows", type: "bool" },
-            { key: "decoration.shadow.range", label: "Shadow size", type: "int", min: 0, max: 60, unit: "px", needs: "decoration.shadow.enabled" },
-            { key: "animations.enabled", label: "Animations", type: "bool" }
+        { id: "look", label: Lang.t("Appearance"), icon: 0xF0335, items: [
+            { head: Lang.t("Windows") },
+            { key: "general.gaps_in", label: Lang.t("Inner gaps"), type: "int", min: 0, max: 40, unit: "px" },
+            { key: "general.gaps_out", label: Lang.t("Outer gaps"), type: "int", min: 0, max: 80, unit: "px" },
+            { key: "general.border_size", label: Lang.t("Border width"), type: "int", min: 0, max: 10, unit: "px" },
+            { key: "decoration.rounding", label: Lang.t("Corner radius"), type: "int", min: 0, max: 40, unit: "px" },
+            { key: "decoration.rounding_power", label: Lang.t("Corner shape"), desc: Lang.t("2 is round, higher is squarer"), type: "float", min: 1, max: 10, step: 0.1 },
+            { head: Lang.t("Transparency") },
+            { key: "decoration.active_opacity", label: Lang.t("Focused window"), type: "float", min: 0.3, max: 1, step: 0.01, percent: true },
+            { key: "decoration.inactive_opacity", label: Lang.t("Other windows"), type: "float", min: 0.3, max: 1, step: 0.01, percent: true },
+            { key: "decoration.dim_inactive", label: Lang.t("Dim unfocused windows"), type: "bool" },
+            { head: Lang.t("Blur") },
+            { key: "decoration.blur.enabled", label: Lang.t("Blur behind windows"), type: "bool" },
+            { key: "decoration.blur.size", label: Lang.t("Blur size"), type: "int", min: 1, max: 20, needs: "decoration.blur.enabled" },
+            { key: "decoration.blur.passes", label: Lang.t("Blur passes"), type: "int", min: 1, max: 6, needs: "decoration.blur.enabled" },
+            { key: "decoration.blur.vibrancy", label: Lang.t("Vibrancy"), type: "float", min: 0, max: 1, step: 0.01, percent: true, needs: "decoration.blur.enabled" },
+            { head: Lang.t("Shadows & motion") },
+            { key: "decoration.shadow.enabled", label: Lang.t("Window shadows"), type: "bool" },
+            { key: "decoration.shadow.range", label: Lang.t("Shadow size"), type: "int", min: 0, max: 60, unit: "px", needs: "decoration.shadow.enabled" },
+            { key: "animations.enabled", label: Lang.t("Animations"), type: "bool" }
         ] },
-        { id: "windows", label: "Windows", icon: 0xF056E, items: [
-            { head: "Tiling" },
-            { key: "general.layout", label: "Layout", type: "choice",
-              options: [["dwindle", "Dwindle"], ["master", "Master"], ["scrolling", "Scrolling"]] },
-            { key: "dwindle.preserve_split", label: "Keep split direction", type: "bool" },
-            { key: "general.resize_on_border", label: "Resize by dragging borders", type: "bool" },
-            { head: "Focus" },
-            { key: "input.follow_mouse", label: "Focus follows mouse", type: "choice",
-              options: [[0, "Off"], [1, "Always"], [2, "On click"], [3, "Separate"]] },
-            { key: "misc.focus_on_activate", label: "Focus apps that ask for it", type: "bool" }
+        { id: "windows", label: Lang.t("Windows"), icon: 0xF056E, items: [
+            { head: Lang.t("Tiling") },
+            { key: "general.layout", label: Lang.t("Layout"), type: "choice",
+              options: [["dwindle", "Dwindle"], ["master", "Master"], ["scrolling", Lang.t("Scrolling")]] },
+            { key: "dwindle.preserve_split", label: Lang.t("Keep split direction"), type: "bool" },
+            { key: "general.resize_on_border", label: Lang.t("Resize by dragging borders"), type: "bool" },
+            { head: Lang.t("Focus") },
+            { key: "input.follow_mouse", label: Lang.t("Focus follows mouse"), type: "choice",
+              options: [[0, Lang.t("Off")], [1, Lang.t("Always")], [2, Lang.t("On click")], [3, Lang.t("Separate")]] },
+            { key: "misc.focus_on_activate", label: Lang.t("Focus apps that ask for it"), type: "bool" }
         ] },
-        { id: "input", label: "Keyboard & mouse", icon: 0xF037D, items: [
-            { head: "Keyboard" },
-            { key: "input.kb_layout", label: "Keyboard layout", desc: "e.g. us,de", type: "text" },
-            { key: "input.kb_variant", label: "Variant", desc: "e.g. dvorak", type: "text" },
-            { key: "input.kb_options", label: "XKB options", desc: "e.g. caps:escape", type: "text" },
-            { key: "input.repeat_rate", label: "Repeat rate", type: "int", min: 5, max: 80, unit: "/s" },
-            { key: "input.repeat_delay", label: "Repeat delay", type: "int", min: 150, max: 1000, step: 10, unit: "ms" },
-            { key: "input.numlock_by_default", label: "Num Lock on at login", type: "bool" },
-            { head: "Shortcuts" },
-            { action: "keybinds", label: "Keyboard shortcuts", button: "Open" },
-            { head: "Mouse" },
-            { key: "input.sensitivity", label: "Pointer speed", type: "float", min: -1, max: 1, step: 0.05 },
-            { key: "input.accel_profile", label: "Acceleration", type: "choice",
-              options: [["", "Default"], ["flat", "Flat"], ["adaptive", "Adaptive"]] },
-            { key: "input.natural_scroll", label: "Natural scrolling", type: "bool" },
-            { head: "Touchpad" },
-            { key: "input.touchpad.natural_scroll", label: "Natural scrolling", type: "bool" },
-            { key: "input.touchpad.tap-to-click", label: "Tap to click", type: "bool" },
-            { key: "input.touchpad.disable_while_typing", label: "Disable while typing", type: "bool" }
+        { id: "input", label: Lang.t("Keyboard & mouse"), icon: 0xF037D, items: [
+            { head: Lang.t("Keyboard") },
+            { key: "input.kb_layout", label: Lang.t("Keyboard layout"), desc: Lang.t("e.g. us,de"), type: "text" },
+            { key: "input.kb_variant", label: Lang.t("Variant"), desc: Lang.t("e.g. dvorak"), type: "text" },
+            { key: "input.kb_options", label: Lang.t("XKB options"), desc: Lang.t("e.g. caps:escape"), type: "text" },
+            { key: "input.repeat_rate", label: Lang.t("Repeat rate"), type: "int", min: 5, max: 80, unit: "/s" },
+            { key: "input.repeat_delay", label: Lang.t("Repeat delay"), type: "int", min: 150, max: 1000, step: 10, unit: "ms" },
+            { key: "input.numlock_by_default", label: Lang.t("Num Lock on at login"), type: "bool" },
+            { head: Lang.t("Shortcuts") },
+            { action: "keybinds", label: Lang.t("Keyboard shortcuts"), button: Lang.t("Open") },
+            { head: Lang.t("Mouse") },
+            { key: "input.sensitivity", label: Lang.t("Pointer speed"), type: "float", min: -1, max: 1, step: 0.05 },
+            { key: "input.accel_profile", label: Lang.t("Acceleration"), type: "choice",
+              options: [["", Lang.t("Default")], ["flat", Lang.t("Flat")], ["adaptive", Lang.t("Adaptive")]] },
+            { key: "input.natural_scroll", label: Lang.t("Natural scrolling"), type: "bool" },
+            { head: Lang.t("Touchpad") },
+            { key: "input.touchpad.natural_scroll", label: Lang.t("Natural scrolling"), type: "bool" },
+            { key: "input.touchpad.tap-to-click", label: Lang.t("Tap to click"), type: "bool" },
+            { key: "input.touchpad.disable_while_typing", label: Lang.t("Disable while typing"), type: "bool" }
         ] },
-        { id: "keys", parent: "input", label: "Keybinds", icon: 0xF030C, items: [
+        { id: "keys", parent: "input", label: Lang.t("Keybinds"), icon: 0xF030C, items: [
             { keybinds: true }
         ] },
-        { id: "display", label: "Display", icon: 0xF0379, items: [
-            { head: "Screens" },
+        { id: "display", label: Lang.t("Display"), icon: 0xF0379, items: [
+            { head: Lang.t("Screens") },
             { monitors: true },
-            { key: "misc.vrr", label: "Variable refresh rate", desc: "G-Sync / FreeSync", type: "choice",
-              options: [[0, "Off"], [1, "Always"], [2, "Fullscreen"]] },
-            { head: "Cursor" },
-            { key: "cursor.inactive_timeout", label: "Hide idle cursor", desc: "0 never hides it", type: "int", min: 0, max: 30, unit: "s" },
-            { key: "cursor.hide_on_key_press", label: "Hide cursor while typing", type: "bool" }
+            { key: "misc.vrr", label: Lang.t("Variable refresh rate"), desc: "G-Sync / FreeSync", type: "choice",
+              options: [[0, Lang.t("Off")], [1, Lang.t("Always")], [2, Lang.t("Fullscreen")]] },
+            { head: Lang.t("Cursor") },
+            { key: "cursor.inactive_timeout", label: Lang.t("Hide idle cursor"), desc: Lang.t("0 never hides it"), type: "int", min: 0, max: 30, unit: "s" },
+            { key: "cursor.hide_on_key_press", label: Lang.t("Hide cursor while typing"), type: "bool" }
         ] },
-        { id: "admin", label: "Admin", icon: 0xF05B7, items: [
-            { head: "Updates" },
+        { id: "admin", label: Lang.t("Admin"), icon: 0xF05B7, items: [
+            { head: Lang.t("Updates") },
             { admin: "version" },
-            { head: "Bar" },
+            { head: Lang.t("Bar") },
             { admin: "bar" },
             { admin: "health" },
             { admin: "log" },
-            { head: "Backups" },
+            { head: Lang.t("Backups") },
             { admin: "backups" },
-            { head: "Release", maintainer: true },
+            { head: Lang.t("Release"), maintainer: true },
             { admin: "export", maintainer: true }
         ] }
     ]
@@ -302,7 +303,7 @@ ShellRoot {
     function normKeys(keys) { return Format.normKeys(keys) }
     function sameKeys(a, b) { return normKeys(a).toLowerCase() === normKeys(b).toLowerCase() }
 
-    function prettyKeys(keys) { return Format.prettyKeys(keys) }
+    function prettyKeys(keys) { return Lang.keys(Format.prettyKeys(keys)) }
 
     // What a bind does, from the config itself: its description, else the comment above
     // the hl.bind call (skipping loop headers), else the dispatcher.
@@ -336,14 +337,14 @@ ShellRoot {
             const words = ex[1].trim().split(/\s+/)
             let prog = words[0].replace(/^.*\//, "")
             if (/^(python3?|sh|bash)$/.test(prog) && words[1]) prog = words[1].replace(/^.*\//, "").replace(/\.\w+$/, "")
-            return "Run " + prog
+            return Lang.t("Run ") + prog
         }
         const m = /\(([^)]*)\)/.exec(b.dispatcher)
         const name = m ? m[1] : ""
-        return ({ exec_cmd: "Run a command", focus: "Focus", move: "Move window", kill: "Force quit window",
-                  close: "Close window", fullscreen: "Fullscreen", float: "Float window", drag: "Drag window",
-                  resize: "Resize window", layout: "Layout action", submap: "Submap", exit: "Quit Hyprland" })[name]
-            ?? (b.dispatcher === "function" ? "Lua function" : name || "Action")
+        return ({ exec_cmd: Lang.t("Run a command"), focus: Lang.t("Focus"), move: Lang.t("Move window"), kill: Lang.t("Force quit window"),
+                  close: Lang.t("Close window"), fullscreen: Lang.t("Fullscreen"), float: Lang.t("Float window"), drag: Lang.t("Drag window"),
+                  resize: Lang.t("Resize window"), layout: Lang.t("Layout action"), submap: Lang.t("Submap"), exit: Lang.t("Quit Hyprland") })[name]
+            ?? (b.dispatcher === "function" ? Lang.t("Lua function") : name || Lang.t("Action"))
     }
 
     // Rows for the page: one per comment / hl.bind line, each holding its key chips.
@@ -385,7 +386,7 @@ ShellRoot {
     function moveBind(b, keys) {
         if (sameKeys(b.keys, keys)) return
         const other = conflictFor(keys, b)
-        if (other) { flash(prettyKeys(keys).join(" + ") + " is taken by “" + (other.label || other.description || dispatcherLabel(other)) + "”", true); return }
+        if (other) { flash(prettyKeys(keys).join(" + ") + Lang.t(" is taken by “") + Lang.said(other.label || other.description || dispatcherLabel(other)) + "”", true); return }
         if (b.custom) {
             keyCustom = keyCustom.map(c => sameKeys(c.keys, b.keys) ? Object.assign({}, c, { keys: normKeys(keys) }) : c)
         } else {
@@ -395,36 +396,36 @@ ShellRoot {
             else nm[normKeys(orig)] = normKeys(keys)
             keyMoves = nm
         }
-        saveKeys("Shortcut changed")
+        saveKeys(Lang.t("Shortcut changed"))
     }
     function resetBind(b) {
         const other = conflictFor(origOf(b), b)
-        if (other) { flash(prettyKeys(origOf(b)).join(" + ") + " is taken by “" + (other.label || other.description || dispatcherLabel(other)) + "”", true); return }
+        if (other) { flash(prettyKeys(origOf(b)).join(" + ") + Lang.t(" is taken by “") + Lang.said(other.label || other.description || dispatcherLabel(other)) + "”", true); return }
         const nm = Object.assign({}, keyMoves); delete nm[normKeys(origOf(b))]; keyMoves = nm
-        saveKeys("Shortcut restored")
+        saveKeys(Lang.t("Shortcut restored"))
     }
     function disableBind(b) {
         if (b.custom) {
             keyCustom = keyCustom.filter(c => !sameKeys(c.keys, b.keys))
-            saveKeys("Shortcut removed")
+            saveKeys(Lang.t("Shortcut removed"))
             return
         }
         const orig = normKeys(origOf(b))
         const nm = Object.assign({}, keyMoves); delete nm[orig]; keyMoves = nm
         if (!keyDisabled.some(k => sameKeys(k, orig))) keyDisabled = keyDisabled.concat([orig])
-        saveKeys("Shortcut turned off")
+        saveKeys(Lang.t("Shortcut turned off"))
     }
     function enableBind(b) {
         const other = conflictFor(origOf(b), null)
-        if (other) { flash(prettyKeys(origOf(b)).join(" + ") + " is taken by “" + (other.label || other.description || dispatcherLabel(other)) + "”", true); return }
+        if (other) { flash(prettyKeys(origOf(b)).join(" + ") + Lang.t(" is taken by “") + Lang.said(other.label || other.description || dispatcherLabel(other)) + "”", true); return }
         keyDisabled = keyDisabled.filter(k => !sameKeys(k, origOf(b)))
-        saveKeys("Shortcut turned back on")
+        saveKeys(Lang.t("Shortcut turned back on"))
     }
     function addBind(keys, command, label) {
         const other = conflictFor(keys, null)
-        if (other) { flash(prettyKeys(keys).join(" + ") + " is taken by “" + (other.label || other.description || dispatcherLabel(other)) + "”", true); return false }
+        if (other) { flash(prettyKeys(keys).join(" + ") + Lang.t(" is taken by “") + Lang.said(other.label || other.description || dispatcherLabel(other)) + "”", true); return false }
         keyCustom = keyCustom.concat([{ keys: normKeys(keys), command: command, label: label || command }])
-        saveKeys("Shortcut added")
+        saveKeys(Lang.t("Shortcut added"))
         return true
     }
     function saveKeys(msg) {
@@ -569,7 +570,7 @@ ShellRoot {
                 app.overrides = no
                 app.bases = nb
                 saveTimer.restart()
-                app.flash(out.replace(/^error:\s*/i, "").replace(/^.*?:\d+:\s*/, "") || "Value not accepted", true)
+                app.flash(out.replace(/^error:\s*/i, "").replace(/^.*?:\d+:\s*/, "") || Lang.t("Value not accepted"), true)
                 app.readValues()
             }
             for (const k of Object.keys(app.inFlight)) if (!app.pending.hasOwnProperty(k)) delete app.prior[k]
@@ -612,7 +613,7 @@ ShellRoot {
         if (reloadAfterSave) {
             // outView.onSaved runs the reload
         } else if (Object.keys(overrides).length) {
-            flash(included ? "Saved" : "Applied until restart", false)
+            flash(included ? Lang.t("Saved") : Lang.t("Applied until restart"), false)
         }
     }
     // Resetting needs a reload so the hand-written config (or Hyprland's default) comes back.
@@ -620,7 +621,7 @@ ShellRoot {
         id: reloader
         command: ["hyprctl", "reload"]
         onExited: {
-            app.flash(app.keysMsg || "Restored", false)
+            app.flash(app.keysMsg || Lang.t("Restored"), false)
             app.keysMsg = ""
             reloadRead.restart()
         }
@@ -648,7 +649,7 @@ ShellRoot {
     Process {
         id: includer
         onExited: (code) => {
-            app.flash(code === 0 ? "Saved for good" : "Couldn't write " + app.mainConfig, code !== 0)
+            app.flash(code === 0 ? Lang.t("Saved for good") : Lang.t("Couldn't write ") + app.mainConfig, code !== 0)
             // load it now too (the window rule etc.); a Lua config isn't auto-reloaded on every edit
             // a full reload so the preamble sees every bind from the start
             if (code === 0) reloader.running = true
@@ -694,7 +695,7 @@ ShellRoot {
     }
     Process {
         id: themeApply
-        stdout: StdioCollector { onStreamFinished: { try { const r = JSON.parse(text); if (r.error) app.flash(r.error, true) } catch (e) {} } }
+        stdout: StdioCollector { onStreamFinished: { try { const r = JSON.parse(text); if (r.error) app.flash(Lang.said(r.error), true) } catch (e) {} } }
         onExited: app.listThemes()
     }
     // yin takes the place of the built-in player, once it is fetched and built
@@ -703,7 +704,7 @@ ShellRoot {
     property string yinNote: ""
     function useYin() {
         if (themesInfo.yin === "built") { set("shell.wallpaper", "yin"); return }
-        yinNote = "Starting"
+        yinNote = Lang.t("Starting")
         yinGet.running = true
     }
     Process {
@@ -714,9 +715,9 @@ ShellRoot {
                 var m
                 try { m = JSON.parse(line) } catch (e) { return }
                 if (m.step === "end") return
-                if (m.state === "fail") app.flash(m.note, true)
+                if (m.state === "fail") app.flash(Lang.said(m.note), true)
                 else if (m.state === "done" && m.step === "yin") app.set("shell.wallpaper", "yin")
-                else if (m.note) app.yinNote = m.note
+                else if (m.note) app.yinNote = Lang.said(m.note)
             }
         }
         onExited: { app.yinNote = ""; app.listThemes() }
@@ -773,8 +774,8 @@ ShellRoot {
                     return
                 }
                 if (action === "status" && !r.error) return
-                if (r.error) app.flash(r.error, true)
-                else if (action === "check") app.flash(r.updates ? r.updates + (r.updates === 1 ? " update" : " updates") : "Up to date", false)
+                if (r.error) app.flash(Lang.said(r.error), true)
+                else if (action === "check") app.flash(r.updates ? r.updates + (r.updates === 1 ? Lang.t(" update") : Lang.t(" updates")) : Lang.t("Up to date"), false)
                 else if (r.message) app.flash(r.message, false)
                 // run() again only once this process has let go
                 if (action !== "status") Qt.callLater(() => app.adminRun("status"))
@@ -924,7 +925,7 @@ ShellRoot {
                     Column {
                         anchors.verticalCenter: parent.verticalCenter
                         Text {
-                            text: "Settings"
+                            text: Lang.t("Settings")
                             font.family: SettingsUi.font
                             font.pixelSize: 18
                             font.weight: Font.Bold
@@ -979,7 +980,7 @@ ShellRoot {
                     anchors.bottomMargin: 16
                     visible: Object.keys(app.overrides).length > 0 || app.keyEditCount > 0
                     glyph: SettingsUi.glyph(0xF0450)
-                    text: resetArm.running ? "Reset all?" : "Reset all"
+                    text: resetArm.running ? Lang.t("Reset all?") : Lang.t("Reset all")
                     danger: resetArm.running
                     onClicked: {
                         if (resetArm.running) { resetArm.stop(); app.resetAll() }
@@ -1072,7 +1073,7 @@ ShellRoot {
                         anchors.verticalCenter: parent.verticalCenter
                         Text {
                             width: parent.width
-                            text: "Changes won't survive a restart"
+                            text: Lang.t("Changes won't survive a restart")
                             elide: Text.ElideRight
                             font.family: SettingsUi.font
                             font.pixelSize: 13
@@ -1081,7 +1082,7 @@ ShellRoot {
                         }
                         Text {
                             width: parent.width
-                            text: "Not loaded by " + app.mainConfig.replace(app.home, "~")
+                            text: Lang.t("Not loaded by ") + app.mainConfig.replace(app.home, "~")
                             elide: Text.ElideRight
                             font.family: SettingsUi.font
                             font.pixelSize: 12
@@ -1094,7 +1095,7 @@ ShellRoot {
                         anchors.rightMargin: 10
                         anchors.verticalCenter: parent.verticalCenter
                         primary: true
-                        text: "Make permanent"
+                        text: Lang.t("Make permanent")
                         onClicked: app.makePermanent()
                     }
                 }
@@ -1255,8 +1256,8 @@ ShellRoot {
             RowText {
                 anchors.verticalCenterOffset: -2
                 anchors.right: yinBtn.left
-                label: "yin is much lighter"
-                desc: app.yinNote || "About half the CPU and memory"
+                label: Lang.t("yin is much lighter")
+                desc: app.yinNote || Lang.t("About half the CPU and memory")
             }
             Btn {
                 id: yinBtn
@@ -1266,7 +1267,7 @@ ShellRoot {
                 primary: true
                 enabled: !yinGet.running
                 opacity: enabled ? 1 : 0.5
-                text: yinGet.running ? "Fetching" : app.themesInfo.yin === "built" ? "Use yin" : "Fetch"
+                text: yinGet.running ? Lang.t("Fetching") : app.themesInfo.yin === "built" ? Lang.t("Use yin") : Lang.t("Fetch")
                 onClicked: app.useYin()
             }
         }
@@ -1285,7 +1286,7 @@ ShellRoot {
                 label: ac.data_.label ?? ""
                 desc: ac.data_.action === "keybinds"
                     ? (app.bindsAvailable
-                        ? app.binds.filter(b => !b.submap && !b.disabled).length + " shortcuts" : "")
+                        ? app.binds.filter(b => !b.submap && !b.disabled).length + Lang.t(" shortcuts") : "")
                     : ac.data_.desc ?? ""
             }
             Btn {
@@ -1293,7 +1294,7 @@ ShellRoot {
                 anchors.right: parent.right
                 anchors.rightMargin: 14
                 anchors.verticalCenter: parent.verticalCenter
-                text: ac.data_.button ?? "Open"
+                text: ac.data_.button ?? Lang.t("Open")
                 onClicked: {
                     if (ac.data_.action === "keybinds") app.page = "keys"
                     else if (ac.data_.action === "setup") {
@@ -1324,12 +1325,12 @@ ShellRoot {
             RowText {
                 anchors.verticalCenterOffset: -2
                 anchors.right: adBtns.left
-                label: ({ version: "Version", bar: "Status", health: "Health", log: "Log", export: "Export" })[ad.what] ?? ""
-                desc: !ad.known ? "" : ad.what === "version" ? (ad.st.clone ? ad.st.version + (ad.st.updates ? "  ·  new: " + ad.st.latest : "")
-                                               : app.maintainer ? "Working copy" : "Not installed with git")
-                    : ad.what === "bar" ? (ad.st.running ? "Running" : "Stopped")
-                    : ad.what === "health" ? (ad.missing.length ? "Missing: " + ad.missing.join(", ") : "All good")
-                    : ad.what === "log" ? (ad.st.errors ? ad.st.errors + (ad.st.errors === 1 ? " error" : " errors") : "No errors")
+                label: ({ version: Lang.t("Version"), bar: Lang.t("Status"), health: Lang.t("Health"), log: Lang.t("Log"), export: Lang.t("Export") })[ad.what] ?? ""
+                desc: !ad.known ? "" : ad.what === "version" ? (ad.st.clone ? ad.st.version + (ad.st.updates ? Lang.t("  ·  new: ") + ad.st.latest : "")
+                                               : app.maintainer ? Lang.t("Working copy") : Lang.t("Not installed with git"))
+                    : ad.what === "bar" ? (ad.st.running ? Lang.t("Running") : Lang.t("Stopped"))
+                    : ad.what === "health" ? (ad.missing.length ? Lang.t("Missing: ") + ad.missing.join(", ") : Lang.t("All good"))
+                    : ad.what === "log" ? (ad.st.errors ? ad.st.errors + (ad.st.errors === 1 ? Lang.t(" error") : Lang.t(" errors")) : Lang.t("No errors"))
                     : "~/gentoolarp-shell"
             }
             Row {
@@ -1344,19 +1345,19 @@ ShellRoot {
                 Btn {
                     visible: ad.what === "version" && ad.st.clone === true
                     primary: ad.st.updates > 0
-                    text: app.adminBusy === "check" ? "Checking…" : app.adminBusy === "update" ? "Updating…" : ad.st.updates > 0 ? "Update" : "Check"
+                    text: app.adminBusy === "check" ? Lang.t("Checking…") : app.adminBusy === "update" ? Lang.t("Updating…") : ad.st.updates > 0 ? Lang.t("Update") : Lang.t("Check")
                     onClicked: app.adminRun(ad.st.updates > 0 ? "update" : "check")
                 }
-                Btn { visible: ad.what === "bar"; text: "Reload"; onClicked: app.adminRun("reload") }
-                Btn { visible: ad.what === "bar"; text: "Restart"; onClicked: app.adminRun("restart") }
+                Btn { visible: ad.what === "bar"; text: Lang.t("Reload"); onClicked: app.adminRun("reload") }
+                Btn { visible: ad.what === "bar"; text: Lang.t("Restart"); onClicked: app.adminRun("restart") }
                 Btn {
                     visible: ad.what === "log"
-                    text: "Open"
+                    text: Lang.t("Open")
                     onClicked: Quickshell.execDetached({ environment: ShellConfig.appEnv,
                         command: ["sh", "-c", ShellConfig.terminalScript, "sh", ShellConfig.terminal,
                                   "qs", "-p", Quickshell.shellPath("shell.qml"), "log", "-f"] })
                 }
-                Btn { visible: ad.what === "export"; text: "Export"; onClicked: app.adminRun("export") }
+                Btn { visible: ad.what === "export"; text: Lang.t("Export"); onClicked: app.adminRun("export") }
             }
         }
     }
@@ -1379,7 +1380,7 @@ ShellRoot {
                     RowText {
                         anchors.verticalCenterOffset: -2
                         anchors.right: bkBtn.left
-                        label: bk.modelData ? bk.modelData.label : bks.list.length ? "New backup" : "No backups"
+                        label: bk.modelData ? bk.modelData.label : bks.list.length ? Lang.t("New backup") : Lang.t("No backups")
                     }
                     Btn {
                         id: bkBtn
@@ -1390,7 +1391,7 @@ ShellRoot {
                         enabled: app.adminBusy === "" || app.adminBusy === "status"
                         opacity: enabled ? 1 : 0.5
                         danger: bk.sure
-                        text: !bk.modelData ? "Back up" : bk.sure ? "Restore?" : "Restore"
+                        text: !bk.modelData ? Lang.t("Back up") : bk.sure ? Lang.t("Restore?") : Lang.t("Restore")
                         onClicked: {
                             if (!bk.modelData) app.adminRun("backup")
                             else if (bk.sure) { bk.sure = false; app.adminRun("restore", bk.modelData.name) }
@@ -1443,7 +1444,7 @@ ShellRoot {
                             Text {
                                 textFormat: Text.PlainText
                                 text: modelData.name + "  ·  " + modelData.width + "×" + modelData.height
-                                    + " @ " + Math.round(modelData.refreshRate) + " Hz  ·  scale " + Number(modelData.scale).toFixed(2).replace(/\.?0+$/, "")
+                                    + " @ " + Math.round(modelData.refreshRate) + Lang.t(" Hz  ·  scale ") + Number(modelData.scale).toFixed(2).replace(/\.?0+$/, "")
                                     + (modelData.vrr ? "  ·  VRR" : "")
                                 font.family: SettingsUi.font
                                 font.pixelSize: 12
@@ -1507,8 +1508,8 @@ ShellRoot {
                     width: parent.width - 36
                     wrapMode: Text.Wrap
                     text: app.lua
-                        ? "Press “Make permanent” to list your shortcuts."
-                        : "Needs a Lua config (hyprland.lua)."
+                        ? Lang.t("Press “Make permanent” to list your shortcuts.")
+                        : Lang.t("Needs a Lua config (hyprland.lua).")
                     font.family: SettingsUi.font
                     font.pixelSize: 13
                     color: SettingsUi.textDim
@@ -1557,7 +1558,7 @@ ShellRoot {
                         Text {
                             anchors.verticalCenter: parent.verticalCenter
                             visible: !sf.text
-                            text: "Search"
+                            text: Lang.t("Search")
                             font: sf.font
                             color: SettingsUi.textFaint
                         }
@@ -1568,7 +1569,7 @@ ShellRoot {
                     anchors.right: parent.right
                     y: 5
                     glyph: SettingsUi.glyph(adder.open ? 0xF0156 : 0xF0415)
-                    text: adder.open ? "Cancel" : "Add shortcut"
+                    text: adder.open ? Lang.t("Cancel") : Lang.t("Add shortcut")
                     onClicked: { adder.open = !adder.open; app.newKeys = ""; if (app.captureFor === "new") app.endCapture() }
                 }
             }
@@ -1599,8 +1600,8 @@ ShellRoot {
                         Row {
                             spacing: 10
                             width: parent.width
-                            FormField { id: nameF; width: (addCol.width - 10) * 0.35; placeholder: "Name" }
-                            FormField { id: cmdF; width: (addCol.width - 10) * 0.65; placeholder: "Command"; mono: true }
+                            FormField { id: nameF; width: (addCol.width - 10) * 0.35; placeholder: Lang.t("Name") }
+                            FormField { id: cmdF; width: (addCol.width - 10) * 0.65; placeholder: Lang.t("Command"); mono: true }
                         }
                         Item {
                             width: parent.width
@@ -1608,7 +1609,7 @@ ShellRoot {
                             KeyChip {
                                 anchors.verticalCenter: parent.verticalCenter
                                 keys: app.newKeys
-                                placeholder: "Set keys"
+                                placeholder: Lang.t("Set keys")
                                 capturing: app.captureFor === "new"
                                 onClicked: app.captureFor === "new" ? app.endCapture() : app.startCapture("new")
                             }
@@ -1617,7 +1618,7 @@ ShellRoot {
                                 anchors.verticalCenter: parent.verticalCenter
                                 primary: true
                                 opacity: cmdF.text.trim() && app.newKeys ? 1 : 0.45
-                                text: "Add"
+                                text: Lang.t("Add")
                                 onClicked: {
                                     if (!cmdF.text.trim() || !app.newKeys) return
                                     if (app.addBind(app.newKeys, cmdF.text.trim(), nameF.text.trim())) {
@@ -1646,7 +1647,7 @@ ShellRoot {
                             x: 10
                             anchors.bottom: parent.bottom
                             anchors.bottomMargin: 8
-                            text: modelData.custom ? "ADDED HERE" : "FROM YOUR CONFIG"
+                            text: modelData.custom ? Lang.t("ADDED HERE") : Lang.t("FROM YOUR CONFIG")
                             font.family: SettingsUi.font
                             font.pixelSize: 11
                             font.weight: Font.Bold
@@ -1692,7 +1693,7 @@ ShellRoot {
             Text {
                 textFormat: Text.PlainText
                 width: parent.width
-                text: br.group.label || "Shortcut"
+                text: Lang.said(br.group.label) || Lang.t("Shortcut")
                 elide: Text.ElideRight
                 font.family: SettingsUi.font
                 font.pixelSize: 14
@@ -1733,7 +1734,7 @@ ShellRoot {
                     held: capturing ? app.heldMods : []
                     onClicked: {
                         if (disabled) app.enableBind(b)
-                        else if (fixed) app.flash("Mouse shortcuts can't be moved", false)
+                        else if (fixed) app.flash(Lang.t("Mouse shortcuts can't be moved"), false)
                         else if (capturing) app.endCapture()
                         else app.startCapture(b)
                     }
@@ -1803,12 +1804,12 @@ ShellRoot {
             spacing: 4
             opacity: kch.disabled ? 0.45 : 1
             Repeater {
-                model: kch.capturing ? kch.held.map(m => app.prettyKeys(m)[0]).concat(["Press keys…"])
+                model: kch.capturing ? kch.held.map(m => app.prettyKeys(m)[0]).concat([Lang.t("Press keys…")])
                      : kch.keys ? app.prettyKeys(kch.keys) : [kch.placeholder]
                 Rectangle {
                     required property var modelData
                     required property int index
-                    readonly property bool hint: kch.capturing && modelData === "Press keys…" || !kch.keys && !kch.capturing
+                    readonly property bool hint: kch.capturing && modelData === Lang.t("Press keys…") || !kch.keys && !kch.capturing
                     anchors.verticalCenter: parent.verticalCenter
                     width: kt.implicitWidth + (hint ? 4 : 14)
                     height: 24
@@ -1863,13 +1864,13 @@ ShellRoot {
             Badge {
                 visible: kch.moved
                 glyph: 0xF0450
-                tip: "Reset"
+                tip: Lang.t("Reset")
                 onClicked: kch.resetClicked()
             }
             Badge {
                 visible: !kch.disabled
                 glyph: kch.custom ? 0xF0A7A : 0xF0156
-                tip: kch.custom ? "Delete" : "Turn off"
+                tip: kch.custom ? Lang.t("Delete") : Lang.t("Turn off")
                 danger: true
                 onClicked: kch.removeClicked()
             }
@@ -2046,7 +2047,7 @@ ShellRoot {
                 cursorShape: Qt.PointingHandCursor
                 onClicked: app.reset(sr.key)
             }
-            ToolTipText { shown: rm.containsMouse; text: "Reset" }
+            ToolTipText { shown: rm.containsMouse; text: Lang.t("Reset") }
         }
 
         Loader {
@@ -2068,7 +2069,7 @@ ShellRoot {
         }
         Component {
             id: choiceC
-            Choice { options: sr.data_.monitorNames ? [["", "Automatic"]].concat(Quickshell.screens.map(s => [s.name, s.name])) : sr.data_.options; value: sr.value; onPicked: (v) => app.set(sr.key, v) }
+            Choice { options: sr.data_.monitorNames ? [["", Lang.t("Automatic")]].concat(Quickshell.screens.map(s => [s.name, s.name])) : sr.data_.options; value: sr.value; onPicked: (v) => app.set(sr.key, v) }
         }
         Component {
             id: textC
@@ -2445,7 +2446,7 @@ ShellRoot {
             Text {
                 anchors.verticalCenter: parent.verticalCenter
                 visible: !tf.text && !tf.activeFocus
-                text: "default"
+                text: Lang.lower(Lang.t("Default"))
                 font: tf.font
                 color: SettingsUi.textFaint
             }

@@ -113,7 +113,7 @@ Item {
                 NumberAnimation { from: 1; to: 0; duration: 2600; easing.type: Easing.InOutSine }
             }
 
-            Rectangle {
+            Glow {
                 anchors.centerIn: parent
                 anchors.verticalCenterOffset: 10
                 width: info.compact ? 80 : 130
@@ -121,8 +121,7 @@ Item {
                 radius: height / 2
                 color: info.accent
                 opacity: 0.28 + 0.08 * logoBox.bob
-                layer.enabled: true
-                layer.effect: MultiEffect { blurEnabled: true; blur: 1.0; blurMax: 64 }
+                soft: 64
             }
             Image {
                 id: logoImage
@@ -226,7 +225,7 @@ Item {
                     Text {
                         x: info.formCentre - width
                         anchors.verticalCenter: parent.verticalCenter
-                        text: section.modelData.title
+                        text: Lang.t(section.modelData.title)
                         color: info.textColor
                         font.family: info.uiFont
                         font.pixelSize: 14
@@ -243,7 +242,7 @@ Item {
                         Text {
                             x: info.formCentre - width
                             y: 3
-                            text: fact.modelData[0] + ":"
+                            text: Lang.said(fact.modelData[0]) + ":"
                             textFormat: Text.PlainText
                             color: info.textDim
                             font.family: info.uiFont
@@ -300,7 +299,7 @@ Item {
                     }
                     Text {
                         anchors.verticalCenter: parent.verticalCenter
-                        text: info.copied ? "Copied" : "Copy"
+                        text: info.copied ? Lang.t("Copied") : Lang.t("Copy")
                         color: info.textColor
                         font.family: info.uiFont
                         font.pixelSize: 13

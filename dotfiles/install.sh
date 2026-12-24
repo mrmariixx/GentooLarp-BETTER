@@ -23,4 +23,7 @@ for name in hypr alacritty fastfetch; do
 	cp -R "$here/$name" "$config/$name"
 done
 cp "$config/quickshell/hypr/shell-settings-pre.lua" "$config/hypr/"
+# the ones from before: keep them on top of these?
+rm -f "${XDG_STATE_HOME:-$HOME/.local/state}/gentoolarp-shell/previous.json"
+[ ! -f "$config/quickshell/previous.py" ] || python3 "$config/quickshell/previous.py" ask || echo "The shell asks about your earlier settings later on"
 echo "Done. Log out and in again"

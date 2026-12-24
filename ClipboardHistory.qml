@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Effects
 import Quickshell
 import Quickshell.Io
 
@@ -124,7 +123,7 @@ Item {
         id: title
         x: 28
         y: 24
-        text: "Clipboard"
+        text: Lang.t("Clipboard")
         color: clips.textColor
         opacity: 0.9
         font.pixelSize: 18
@@ -134,7 +133,7 @@ Item {
         anchors.leftMargin: 10
         anchors.baseline: title.baseline
         visible: clips.entries.length > 0
-        text: shown.count === clips.entries.length ? clips.entries.length : shown.count + " of " + clips.entries.length
+        text: shown.count === clips.entries.length ? clips.entries.length : shown.count + Lang.t(" of ") + clips.entries.length
         color: clips.textColor
         opacity: 0.5
         font.pixelSize: 11
@@ -160,7 +159,7 @@ Item {
         Text {
             id: clearLabel
             anchors.centerIn: parent
-            text: clips.armed ? "Clear all?" : "Clear all"
+            text: clips.armed ? Lang.t("Clear all?") : Lang.t("Clear all")
             color: clips.textColor
             font.pixelSize: 11
         }
@@ -257,7 +256,7 @@ Item {
     Text {
         anchors.horizontalCenter: parent.horizontalCenter
         y: list.y + 22
-        text: clips.entries.length ? "No matches" : "Nothing copied yet"
+        text: clips.entries.length ? Lang.t("No matches") : Lang.t("Nothing copied yet")
         color: clips.textColor
         font.pixelSize: 12
         opacity: shown.count || !clips.loaded ? 0 : 0.5
@@ -299,19 +298,14 @@ Item {
         highlightResizeVelocity: -1
         // Selection, gliding from entry to entry
         highlight: Item {
-            Rectangle {
+            Glow {
                 anchors.fill: parent
                 anchors.leftMargin: 6
                 anchors.rightMargin: 6
                 radius: 18
                 color: clips.accent
                 opacity: 0.4
-                layer.enabled: true
-                layer.effect: MultiEffect {
-                    blurEnabled: true
-                    blur: 1.0
-                    blurMax: 24
-                }
+                soft: 24
             }
             Rectangle {
                 anchors.fill: parent

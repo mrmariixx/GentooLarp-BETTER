@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Effects
 
 // Month calendar shown inside the morphed bar when the clock is clicked.
 // Laid out like the notification center: a title and round accent controls on
@@ -60,7 +59,7 @@ Item {
     function weekdayName(index) {
         const jsDay = (firstDay + index) % 7
         // In English like the month above it; 4 January 2026 was a Sunday.
-        return Qt.formatDate(new Date(2026, 0, 4 + jsDay), "ddd")
+        return Lang.date(new Date(2026, 0, 4 + jsDay), "ddd")
     }
     function dateFromKey(key) {
         const p = key.split("-")
@@ -274,7 +273,7 @@ Item {
         }
 
         // Today: an accent disc with a soft halo, like the bar's pills.
-        Rectangle {
+        Glow {
             visible: cell.today
             anchors.centerIn: parent
             width: 40
@@ -282,12 +281,7 @@ Item {
             radius: 20
             color: calendar.accent
             opacity: 0.5
-            layer.enabled: true
-            layer.effect: MultiEffect {
-                blurEnabled: true
-                blur: 1.0
-                blurMax: 24
-            }
+            soft: 24
         }
         Rectangle {
             visible: cell.today
@@ -333,7 +327,7 @@ Item {
 
         Text {
             anchors.baseline: yearText.baseline
-            text: Qt.formatDateTime(calendar.shown, "MMMM")
+            text: Lang.date(calendar.shown, "MMMM")
             color: calendar.textColor
             font.pixelSize: 18
             font.weight: Font.DemiBold
@@ -370,7 +364,7 @@ Item {
             Text {
                 id: todayLabel
                 anchors.centerIn: parent
-                text: "Today"
+                text: Lang.t("Today")
                 color: calendar.textColor
                 font.pixelSize: 11
             }
@@ -466,7 +460,7 @@ Item {
         Text {
             id: dateLabel
             anchors.verticalCenter: parent.verticalCenter
-            text: calendar.selectedDate ? Qt.formatDateTime(calendar.selectedDate, "ddd d MMM") : ""
+            text: calendar.selectedDate ? Lang.date(calendar.selectedDate, "ddd d MMM") : ""
             color: calendar.textColor
             opacity: calendar.selectedKey !== "" ? 1 : 0
             font.pixelSize: 12
@@ -501,7 +495,7 @@ Item {
                 anchors.rightMargin: 10
                 anchors.verticalCenter: parent.verticalCenter
                 visible: noteField.text === ""
-                text: "Add a note…"
+                text: Lang.t("Add a note…")
                 color: calendar.textColor
                 opacity: 0.35
                 font.pixelSize: 11
@@ -572,9 +566,9 @@ Item {
                 }
                 Text {
                     anchors.verticalCenter: parent.verticalCenter
-                    text: markToggle.editing ? "Add note"
-                        : markToggle.danger ? "Unmark"
-                        : markToggle.marked ? "Marked" : "Mark"
+                    text: markToggle.editing ? Lang.t("Add note")
+                        : markToggle.danger ? Lang.t("Unmark")
+                        : markToggle.marked ? Lang.t("Marked") : Lang.t("Mark")
                     color: markToggle.danger ? calendar.red : calendar.textColor
                     font.pixelSize: 11
                     font.bold: markToggle.marked && !markToggle.editing

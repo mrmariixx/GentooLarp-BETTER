@@ -138,6 +138,7 @@ ShellRoot {
             canvasMagnet: now?.magnet ?? cv.magnet ?? true,
             canvasTouch: now?.touch ?? cv.touch ?? i.machine.touchpad,
             // bar
+            language: Lang.known(ShellConfig.language) ? ShellConfig.language : Lang.system,
             monitor: shell("monitor"), workspaces: ShellConfig.workspaces, clock24h: shell("clock24h"), stats: shell("stats"),
             statMemory: shell("statMemory"), statCpu: shell("statCpu"), statTemp: shell("statTemp"),
             brightness: shell("brightness"), battery: shell("battery"), tooltips: shell("tooltips"),
@@ -241,16 +242,16 @@ ShellRoot {
     // Rows of keys that come as a set, for telling what is taken
     function familyOf(keys) {
         const k = Format.normKeys(keys), rest = k.startsWith(c.mod + " + ") ? k.slice(c.mod.length + 3) : ""
-        if (c.windows && /^(SHIFT \+ )?[0-9]$/.test(rest)) return "Workspaces"
-        if ((c.windows || c.canvas) && /^(SHIFT \+ )?(left|right|up|down)$/.test(rest)) return "Arrow keys"
-        if (c.canvas && /^CTRL \+ (left|right|up|down)$|^space$/i.test(rest)) return "Canvas"
+        if (c.windows && /^(SHIFT \+ )?[0-9]$/.test(rest)) return Lang.t("Workspaces")
+        if ((c.windows || c.canvas) && /^(SHIFT \+ )?(left|right|up|down)$/.test(rest)) return Lang.t("Arrow keys")
+        if (c.canvas && /^CTRL \+ (left|right|up|down)$|^space$/i.test(rest)) return Lang.t("Canvas")
         return ""
     }
     function assign(a, keys) {
         const other = actions.find(o => o.id !== a.id && keysOf(o) && sameKeys(keysOf(o), keys))
         const taken = other?.label ?? familyOf(keys)
-        if (taken) { say(Format.prettyKeys(keys).join(" + ") + " is " + taken); return }
-        if (!/ \+ /.test(keys) && !/^(F\d+|Print|Pause|Scroll_Lock|Menu|Insert|XF86.*)$/.test(keys) || /^SHIFT \+ (.|space)$/.test(keys)) { say("Add " + (c.mod === "ALT" ? "Alt" : "Super") + ", Ctrl or Alt"); return }
+        if (taken) { say(Lang.keys(Format.prettyKeys(keys)).join(" + ") + Lang.t(" is ") + Lang.said(taken)); return }
+        if (!/ \+ /.test(keys) && !/^(F\d+|Print|Pause|Scroll_Lock|Menu|Insert|XF86.*)$/.test(keys) || /^SHIFT \+ (.|space)$/.test(keys)) { say("Add " + (c.mod === "ALT" ? "Alt" : "Super") + Lang.t(", Ctrl or Alt")); return }
         setKeys(a, Format.normKeys(keys))
     }
     function setMod(mod) {
@@ -294,7 +295,7 @@ ShellRoot {
     function toggleLayout(layout, variant) {
         const at = c.kb.findIndex(k => k.layout === layout && k.variant === variant)
         if (at >= 0 && c.kb.length === 1) return
-        if (at < 0 && c.kb.length >= 4) { say("Four at most"); return }
+        if (at < 0 && c.kb.length >= 4) { say(Lang.t("Four at most")); return }
         // the first pick on a new system replaces our guess, the next ones join it
         const kept = fresh && !touched.kb ? [] : c.kb
         pick("kb", at >= 0 ? c.kb.filter((k, n) => n !== at) : kept.concat([{ layout: layout, variant: variant }]))
@@ -443,8 +444,9 @@ ShellRoot {
         }
     }
 
-    readonly property var barKeys: ["monitor", "workspaces", "clock24h", "stats", "statMemory", "statCpu", "statTemp", "brightness", "battery", "tooltips"]
+    readonly property var barKeys: ["language", "monitor", "workspaces", "clock24h", "stats", "statMemory", "statCpu", "statTemp", "brightness", "battery", "tooltips"]
     property string barShown: "{}"
+    Binding { target: Lang; property: "trying"; value: app.c.language ?? "" }
     function showBar(plain) {
         const some = {}
         if (!plain) for (const k of barKeys) if (c[k] !== ShellConfig.value(k)) some[k] = c[k]
@@ -536,8 +538,8 @@ ShellRoot {
             onStreamFinished: {
                 try {
                     const got = JSON.parse(text), rows = [].concat(...got.sections.map(s => s.rows))
-                    const find = (label, name) => { const r = rows.find(r => r[0].startsWith(name)); return r ? [[label, r[1]]] : [] }
-                    app.facts = [["System", got.name]].concat(find("Kernel", "Kernel"), find("Desktop", "Compositor"), find("Processor", "Processor"),
+                    const find = (label, name) => { const r = rows.find(r => r[0].startsWith(name)); return r ? [[Lang.t(label), r[1]]] : [] }
+                    app.facts = [[Lang.t("System"), got.name]].concat(find("Kernel", "Kernel"), find("Desktop", "Compositor"), find("Processor", "Processor"),
                         find("Memory", "Memory"), find("Graphics", "Graphics Processor"), find("Uptime", "Uptime"))
                 } catch (e) { console.warn("sysinfo.py:", e) }
             }
@@ -634,10 +636,10 @@ ShellRoot {
     property bool relogin: false
     readonly property var jobs: {
         const out = []
-        if (c.allowBrightness && c.brightness || c.canvas && ready && !info.canvas.input || ready && c.autologin !== info.autologin.on) out.push(["permissions", "Permission"])
-        if (c.canvas && ready && !info.canvas.installed) out.push(["canvas", "Infinite canvas"])
-        out.push(["settings", "Settings"])
-        if (c.theme && c.theme !== themeShown) out.push(["theme", "Theme"])
+        if (c.allowBrightness && c.brightness || c.canvas && ready && !info.canvas.input || ready && c.autologin !== info.autologin.on) out.push(["permissions", Lang.t("Permission")])
+        if (c.canvas && ready && !info.canvas.installed) out.push(["canvas", Lang.t("Infinite canvas")])
+        out.push(["settings", Lang.t("Settings")])
+        if (c.theme && c.theme !== themeShown) out.push(["theme", Lang.t("Theme")])
         return out
     }
     function apply() {
@@ -681,7 +683,7 @@ ShellRoot {
         fetching = next
     }
     function getApp(kind, offer) {
-        if (getter.running) { say("One at a time"); return }
+        if (getter.running) { say(Lang.t("One at a time")); return }
         getter.what = kind
         getter.offer = offer
         getter.command = ["python3", Quickshell.shellPath("setup.py"), "install"].concat(offer[4] ? ["--accept=" + offer[4][1]] : [], [offer[0]])
@@ -689,14 +691,14 @@ ShellRoot {
         getter.running = true
     }
     function getYin() {
-        if (getter.running) { say("One at a time"); return }
+        if (getter.running) { say(Lang.t("One at a time")); return }
         getter.what = "yin"
         getter.command = ["python3", Quickshell.shellPath("setup.py"), "yin"]
         fetched("yin", "busy", "")
         getter.running = true
     }
     function getCanvas() {
-        if (getter.running) { say("One at a time"); return }
+        if (getter.running) { say(Lang.t("One at a time")); return }
         getter.what = "canvas"
         getter.command = ["python3", Quickshell.shellPath("setup.py"), "canvas"]
         fetched("canvas", "busy", "")
@@ -722,23 +724,23 @@ ShellRoot {
             }
         }
         stderr: StdioCollector { onStreamFinished: if (text) console.warn("setup.py:", text) }
-        onExited: if (app.fetching[what]?.busy) app.fetched(what, "fail", "Stopped")
+        onExited: if (app.fetching[what]?.busy) app.fetched(what, "fail", Lang.t("Stopped"))
     }
 
     // ---- the way through -----------------------------------------------------------------------------
     readonly property var allSteps: [
-        { id: "machine", label: "Computer", icon: app.laptop ? 0xF0322 : 0xF0379 },
-        { id: "theme", label: "Theme", icon: 0xF03D8 },
-        { id: "apps", label: "Apps", icon: 0xF003B },       // early: a terminal shows what the pages after it do
-        { id: "bar", label: "Bar", icon: 0xF08C6 },
-        { id: "windows", label: "Windows", icon: 0xF056E, hypr: true },
-        { id: "canvas", label: "Infinite canvas", icon: 0xF06E4, hypr: true },
-        { id: "keys", label: "Shortcuts", icon: 0xF0633, hypr: true },
-        { id: "keyboard", label: "Keyboard", icon: 0xF030C, hypr: true },
-        { id: "pointer", label: "Mouse", icon: 0xF037D, hypr: true },
-        { id: "screens", label: "Screens", icon: 0xF037A, hypr: true },
-        { id: "lock", label: "Locking", icon: 0xF033E },
-        { id: "review", label: "Review", icon: 0xF012C }
+        { id: "machine", label: Lang.t("Computer"), icon: app.laptop ? 0xF0322 : 0xF0379 },
+        { id: "theme", label: Lang.t("Theme"), icon: 0xF03D8 },
+        { id: "apps", label: Lang.t("Apps"), icon: 0xF003B },       // early: a terminal shows what the pages after it do
+        { id: "bar", label: Lang.t("Bar"), icon: 0xF08C6 },
+        { id: "windows", label: Lang.t("Windows"), icon: 0xF056E, hypr: true },
+        { id: "canvas", label: Lang.t("Infinite canvas"), icon: 0xF06E4, hypr: true },
+        { id: "keys", label: Lang.t("Shortcuts"), icon: 0xF0633, hypr: true },
+        { id: "keyboard", label: Lang.t("Keyboard"), icon: 0xF030C, hypr: true },
+        { id: "pointer", label: Lang.t("Mouse"), icon: 0xF037D, hypr: true },
+        { id: "screens", label: Lang.t("Screens"), icon: 0xF037A, hypr: true },
+        { id: "lock", label: Lang.t("Locking"), icon: 0xF033E },
+        { id: "review", label: Lang.t("Review"), icon: 0xF012C }
     ]
     readonly property var flow: allSteps.filter(s => (!s.hypr || lua)
         && (s.id !== "screens" || ready && info.monitors.length > 0 && info.monitors.every(m => m.mirror === "none")))
@@ -1234,12 +1236,12 @@ ShellRoot {
                     y: stage.height - 66
                     width: 504
                     height: 44
-                    Btn { glyph: 0xF0141; text: "Back"; anchors.verticalCenter: parent.verticalCenter; onClicked: app.back() }
+                    Btn { glyph: 0xF0141; text: Lang.t("Back"); anchors.verticalCenter: parent.verticalCenter; onClicked: app.back() }
                     Btn {
                         anchors.right: parent.right
                         anchors.verticalCenter: parent.verticalCenter
                         primary: true
-                        text: app.step === "review" ? "Apply" : app.skips ? "Skip" : "Next"
+                        text: app.step === "review" ? Lang.t("Apply") : app.skips ? Lang.t("Skip") : Lang.t("Next")
                         onClicked: app.next()
                     }
                 }
@@ -1524,7 +1526,7 @@ ShellRoot {
                     height: 62
                     Text {
                         anchors.horizontalCenter: parent.horizontalCenter
-                        text: "Hi " + (app.info?.name ?? "")
+                        text: Lang.t("Hi ") + (app.info?.name ?? "")
                         font.family: pal.font
                         font.pixelSize: 46
                         font.weight: Font.Bold
@@ -1538,15 +1540,21 @@ ShellRoot {
                     Row {
                         anchors.horizontalCenter: parent.horizontalCenter
                         spacing: 7
-                        Text { text: "welcome to the gentoolarp dotfiles brother"; font.family: pal.font; font.pixelSize: 17; color: pal.a(pal.text, 0.8) }
+                        Text { text: Lang.t("welcome to the gentoolarp dotfiles brother"); font.family: pal.font; font.pixelSize: 17; color: pal.a(pal.text, 0.8) }
                         // a picture, so that it shows without an emoji font too
                         Image { y: -1; height: 24; width: 24; source: Qt.resolvedUrl("media/devil.png"); fillMode: Image.PreserveAspectFit; mipmap: true }
                     }
                 }
                 Rise {
+                    order: 5
+                    height: 66
+                    visible: app.ready
+                    Choice { anchors.horizontalCenter: parent.horizontalCenter; fit: 720; options: Lang.all; value: app.c.language; onPicked: v => app.pick("language", v) }
+                }
+                Rise {
                     order: 6
                     height: 60
-                    Btn { anchors.horizontalCenter: parent.horizontalCenter; big: true; primary: true; text: "Start setup"; onClicked: app.next() }
+                    Btn { anchors.horizontalCenter: parent.horizontalCenter; big: true; primary: true; text: Lang.t("Start setup"); onClicked: app.next() }
                 }
                 Rise {
                     order: 9
@@ -1557,7 +1565,7 @@ ShellRoot {
                         anchors.horizontalCenter: parent.horizontalCenter
                         y: 14
                         quiet: true
-                        text: sure ? "Skip setup?" : "Skip"
+                        text: sure ? Lang.t("Skip setup?") : Lang.t("Skip")
                         onClicked: { if (sure) app.close(); else { sure = true; unsure.restart() } }
                         Timer { id: unsure; interval: 3000; onTriggered: skip.sure = false }
                     }
@@ -1574,14 +1582,14 @@ ShellRoot {
             Column {
                 width: parent.width
                 spacing: 18
-                Title { text: "Laptop or desktop?"; help: [["Laptop", "Adds a battery to the bar, the volume and brightness keys, and touchpad options."], ["Desktop", "Leaves those out."]]; sub: app.info.machine.model ? "Looks like a " + app.info.machine.model : "" }
+                Title { text: Lang.t("Laptop or desktop?"); help: [[Lang.t("Laptop"), Lang.t("Adds a battery to the bar, the volume and brightness keys, and touchpad options.")], [Lang.t("Desktop"), Lang.t("Leaves those out.")]]; sub: app.info.machine.model ? Lang.t("Looks like a ") + app.info.machine.model : "" }
                 Rise {
                     order: 2
                     height: 170
                     Row {
                         spacing: 14
-                        Tile { width: 245; height: 170; glyph: 0xF0322; text: "Laptop"; on: app.laptop; onClicked: choose("laptop") }
-                        Tile { width: 245; height: 170; glyph: 0xF0379; text: "Desktop"; on: !app.laptop; onClicked: choose("desktop") }
+                        Tile { width: 245; height: 170; glyph: 0xF0322; text: Lang.t("Laptop"); on: app.laptop; onClicked: choose("laptop") }
+                        Tile { width: 245; height: 170; glyph: 0xF0379; text: Lang.t("Desktop"); on: !app.laptop; onClicked: choose("desktop") }
                     }
                 }
             }
@@ -1601,7 +1609,7 @@ ShellRoot {
                 const n = app.themes.length, i = app.themes.findIndex(t => t.name === app.c.theme)
                 if (n && studio.mode === "grid") app.pick("theme", app.themes[(i + d + n) % n].name)
             }
-            Title { id: themeTitle; text: "Pick a theme"; help: ["The wallpaper, and the colours of the bar, menus and lock screen.", ["Your own", "Takes any picture or video and matches the colours to it. You can fine-tune each one with the pencil."]] }
+            Title { id: themeTitle; text: Lang.t("Pick a theme"); help: [Lang.t("The wallpaper, and the colours of the bar, menus and lock screen."), [Lang.t("Your own"), Lang.t("Takes any picture or video and matches the colours to it. You can fine-tune each one with the pencil.")]] }
             Rise {
                 order: 2
                 y: 72
@@ -1653,7 +1661,7 @@ ShellRoot {
                             width: parent.width - 150
                             anchors.verticalCenter: parent.verticalCenter
                             spacing: 3
-                            Text { text: themePageItem.couldYin ? "yin is much lighter" : "yin, by " + (themePageItem.yin.author ?? ""); font.family: pal.font; font.pixelSize: 15; font.weight: Font.DemiBold; color: pal.text }
+                            Text { text: themePageItem.couldYin ? Lang.t("yin is much lighter") : Lang.t("yin, by ") + (themePageItem.yin.author ?? ""); font.family: pal.font; font.pixelSize: 15; font.weight: Font.DemiBold; color: pal.text }
                             Text {
                                 textFormat: Text.PlainText
                                 readonly property bool link: !themePageItem.couldYin && !themePageItem.get && !!themePageItem.yin.fixable && !themePageItem.yin.why
@@ -1661,7 +1669,7 @@ ShellRoot {
                                 wrapMode: Text.Wrap
                                 maximumLineCount: 2
                                 elide: Text.ElideRight
-                                text: themePageItem.get && !themePageItem.yin.installed ? themePageItem.get.note || "Starting" : themePageItem.couldYin ? "About half the CPU and memory" : link ? "github.com" : themePageItem.yin.why ?? ""
+                                text: themePageItem.get && !themePageItem.yin.installed ? Lang.said(themePageItem.get.note) || Lang.t("Starting") : themePageItem.couldYin ? Lang.t("About half the CPU and memory") : link ? "github.com" : themePageItem.yin.why ?? ""
                                 font.family: pal.font
                                 font.pixelSize: 13
                                 font.underline: link && yinLink.containsMouse
@@ -1674,7 +1682,7 @@ ShellRoot {
                             primary: true
                             enabled: (themePageItem.couldYin || !!themePageItem.yin.fixable) && !themePageItem.get?.busy
                             opacity: enabled ? 1 : 0.5
-                            text: themePageItem.get?.busy ? "Fetching" : themePageItem.get?.failed ? "Try again" : themePageItem.couldYin ? "Use yin" : "Fetch"
+                            text: themePageItem.get?.busy ? Lang.t("Fetching") : themePageItem.get?.failed ? Lang.t("Try again") : themePageItem.couldYin ? Lang.t("Use yin") : Lang.t("Fetch")
                             // nothing to ask when it takes no other packages
                             onClicked: {
                                 const asked = !themePageItem.couldYin
@@ -1689,9 +1697,9 @@ ShellRoot {
                     order: 5
                     height: 48
                     Opt {
-                        label: "Shown by"
-                        help: ["What puts the wallpaper on the screen.", ["Built-in", "Part of the shell. Nothing to install, but it takes about twice the CPU and memory."], ["yin", "A small separate player, much lighter. It is fetched from its author, patched for this shell and built here."], ["Something else", "Your own wallpaper stays and only the colours change."]]
-                        Choice { fit: 330; options: [["shell", "Built-in"], ["yin", "yin"], ["off", "Something else"]]; value: app.c.wallpaper; onPicked: v => app.pick("wallpaper", v) }
+                        label: Lang.t("Shown by")
+                        help: [Lang.t("What puts the wallpaper on the screen."), [Lang.t("Built-in"), Lang.t("Part of the shell. Nothing to install, but it takes about twice the CPU and memory.")], ["yin", Lang.t("A small separate player, much lighter. It is fetched from its author, patched for this shell and built here.")], [Lang.t("Something else"), Lang.t("Your own wallpaper stays and only the colours change.")]]
+                        Choice { fit: 330; options: [["shell", Lang.t("Built-in")], ["yin", "yin"], ["off", Lang.t("Something else")]]; value: app.c.wallpaper; onPicked: v => app.pick("wallpaper", v) }
                     }
                 }
             }
@@ -1702,30 +1710,30 @@ ShellRoot {
         id: windowsPage
         Item {
             readonly property var looks: [
-                ["Soft", { gapsOut: 20, gapsIn: 5, rounding: 22, blur: true, shadow: true, blurSize: 8, blurPasses: app.laptop ? 2 : 4, shadowRange: 20 }],
-                ["Compact", { gapsOut: 6, gapsIn: 3, rounding: 10, blur: true, shadow: true, blurSize: 6, blurPasses: 2, shadowRange: 10 }],
-                ["Plain", { gapsOut: 0, gapsIn: 0, rounding: 0, blur: false, shadow: false }]
+                [Lang.t("Soft"), { gapsOut: 20, gapsIn: 5, rounding: 22, blur: true, shadow: true, blurSize: 8, blurPasses: app.laptop ? 2 : 4, shadowRange: 20 }],
+                [Lang.t("Compact"), { gapsOut: 6, gapsIn: 3, rounding: 10, blur: true, shadow: true, blurSize: 6, blurPasses: 2, shadowRange: 10 }],
+                [Lang.t("Plain"), { gapsOut: 0, gapsIn: 0, rounding: 0, blur: false, shadow: false }]
             ]
             readonly property string look: looks.find(l => ["gapsOut", "gapsIn", "rounding", "blur", "shadow"].every(k => app.c[k] === l[1][k]))?.[0] ?? ""
             function wear(name) { const l = looks.find(x => x[0] === name)[1]; for (const k of Object.keys(l)) app.touched[k] = true; app.set(l) }
             Column {
                 width: parent.width
                 spacing: 7
-                Title { text: "Windows" }
-                Rise { order: 1; height: 48; Opt { label: "Tiling"; help: [["Dwindle", "Each new window splits the last one in half."], ["Master", "One big window, the others stacked beside it."], ["Scrolling", "Windows side by side in a long row you scroll along."]]; Choice { options: [["dwindle", "Dwindle"], ["master", "Master"], ["scrolling", "Scrolling"]]; value: app.c.layout; onPicked: v => app.pick("layout", v) } } }
-                Rise { order: 2; height: 48; Opt { label: "Look"; help: ["Sets gaps, corners, blur and shadows in one go. You can still change each of them below."]; Choice { options: looks.map(l => [l[0], l[0]]); value: look; onPicked: v => wear(v) } } }
-                Rise { order: 3; height: 48; Opt { label: "Gaps"; help: ["The space around and between windows."]; Slider { to: 40; value: app.c.gapsOut; onMoved: v => { app.pick("gapsOut", v); app.pick("gapsIn", Math.round(v * 0.25)) } } } }
-                Rise { order: 4; height: 48; Opt { label: "Corners"; help: ["How round the corners of windows are."]; Slider { to: 32; value: app.c.rounding; onMoved: v => app.pick("rounding", v) } } }
-                Rise { order: 5; height: 48; Opt { label: "Blur"; help: ["Frosts what is behind see-through windows, the bar and menus. Costs a little graphics power."]; Switch { on: app.c.blur; onToggled: app.pick("blur", !app.c.blur) } } }
-                Rise { order: 6; height: 48; Opt { label: "Shadows"; help: ["A soft shadow around windows, so they stand out from what is behind."]; Switch { on: app.c.shadow; onToggled: app.pick("shadow", !app.c.shadow) } } }
+                Title { text: Lang.t("Windows") }
+                Rise { order: 1; height: 48; Opt { label: Lang.t("Tiling"); help: [["Dwindle", Lang.t("Each new window splits the last one in half.")], ["Master", Lang.t("One big window, the others stacked beside it.")], [Lang.t("Scrolling"), Lang.t("Windows side by side in a long row you scroll along.")]]; Choice { options: [["dwindle", "Dwindle"], ["master", "Master"], ["scrolling", Lang.t("Scrolling")]]; value: app.c.layout; onPicked: v => app.pick("layout", v) } } }
+                Rise { order: 2; height: 48; Opt { label: Lang.t("Look"); help: [Lang.t("Sets gaps, corners, blur and shadows in one go. You can still change each of them below.")]; Choice { options: looks.map(l => [l[0], l[0]]); value: look; onPicked: v => wear(v) } } }
+                Rise { order: 3; height: 48; Opt { label: Lang.t("Gaps"); help: [Lang.t("The space around and between windows.")]; Slider { to: 40; value: app.c.gapsOut; onMoved: v => { app.pick("gapsOut", v); app.pick("gapsIn", Math.round(v * 0.25)) } } } }
+                Rise { order: 4; height: 48; Opt { label: Lang.t("Corners"); help: [Lang.t("How round the corners of windows are.")]; Slider { to: 32; value: app.c.rounding; onMoved: v => app.pick("rounding", v) } } }
+                Rise { order: 5; height: 48; Opt { label: Lang.t("Blur"); help: [Lang.t("Frosts what is behind see-through windows, the bar and menus. Costs a little graphics power.")]; Switch { on: app.c.blur; onToggled: app.pick("blur", !app.c.blur) } } }
+                Rise { order: 6; height: 48; Opt { label: Lang.t("Shadows"); help: [Lang.t("A soft shadow around windows, so they stand out from what is behind.")]; Switch { on: app.c.shadow; onToggled: app.pick("shadow", !app.c.shadow) } } }
                 Rise {
                     order: 7
                     height: 48
                     Opt {
-                        label: "Window animations"
-                        help: [["Bouncy", "Windows spring into place."], ["Fast", "Short and straight, no bounce."], ["Off", "Windows just appear."]]
+                        label: Lang.t("Window animations")
+                        help: [[Lang.t("Bouncy"), Lang.t("Windows spring into place.")], [Lang.t("Fast"), Lang.t("Short and straight, no bounce.")], [Lang.t("Off"), Lang.t("Windows just appear.")]]
                         Choice {
-options: (app.fresh ? [] : [["keep", "As they are"]]).concat([["springy", "Bouncy"], ["calm", "Fast"], ["off", "Off"]])
+options: (app.fresh ? [] : [["keep", Lang.t("As they are")]]).concat([["springy", Lang.t("Bouncy")], ["calm", Lang.t("Fast")], ["off", Lang.t("Off")]])
                             value: app.c.motion
                             onPicked: v => { app.pick("motion", v); app.replay() }
                         }
@@ -1743,8 +1751,8 @@ options: (app.fresh ? [] : [["keep", "As they are"]]).concat([["springy", "Bounc
                         clip: true
                         color: pal.a(pal.text, ph.hovered ? 0.075 : 0.05)
                         HoverHandler { id: ph }
-                        Text { x: 18; height: 48; verticalAlignment: Text.AlignVCenter; text: "Borders follow the theme"; font.family: pal.font; font.pixelSize: 14; color: pal.text }
-                        Hint { anchors.right: parent.right; awake: ph.hovered; title: "Borders follow the theme"; lines: ["The line around the active window takes the theme's colour. Turn it off to pick your own."] }
+                        Text { x: 18; height: 48; verticalAlignment: Text.AlignVCenter; text: Lang.t("Borders follow the theme"); font.family: pal.font; font.pixelSize: 14; color: pal.text }
+                        Hint { anchors.right: parent.right; awake: ph.hovered; title: Lang.t("Borders follow the theme"); lines: [Lang.t("The line around the active window takes the theme's colour. Turn it off to pick your own.")] }
                         Switch { x: parent.width - width - 40; y: 10; on: app.c.borders; onToggled: app.pick("borders", !app.c.borders) }
                         ColorWheel {
                             ui: pal
@@ -1771,7 +1779,7 @@ options: (app.fresh ? [] : [["keep", "As they are"]]).concat([["springy", "Bounc
             readonly property string hold: words(app.c.canvasHold)
             readonly property string drag: words(app.info.own.canvas && app.info.canvasNow?.drag || app.c.mod)
             readonly property string touchHold: app.info.own.canvas && app.info.canvasNow?.touchHold ? words(app.info.canvasNow.touchHold) : hold
-            readonly property string flip: { app.c; const a = app.actions.find(x => x.id === "canvas"), k = a && app.keysOf(a); return k ? Format.prettyKeys(k).join(" + ") : "" }
+            readonly property string flip: { app.c; const a = app.actions.find(x => x.id === "canvas"), k = a && app.keysOf(a); return k ? Lang.keys(Format.prettyKeys(k)).join(" + ") : "" }
             function words(mods) { return mods.split(/[ +]+/).map(m => m[0] + m.slice(1).toLowerCase()).join(" + ") }
             readonly property var get: app.fetching.canvas ?? null
             readonly property bool can: cv.installed
@@ -1780,15 +1788,15 @@ options: (app.fresh ? [] : [["keep", "As they are"]]).concat([["springy", "Bounc
             Column {
                 width: parent.width
                 spacing: 7
-                Title { text: "Infinite canvas?"; help: ["Your desktop goes on past the edges of the screen. Windows lie on one big surface that you move around on and zoom in and out of."] }
+                Title { text: Lang.t("Infinite canvas?"); help: [Lang.t("Your desktop goes on past the edges of the screen. Windows lie on one big surface that you move around on and zoom in and out of.")] }
                 Rise {
                     order: 2
                     height: 126
                     visible: can
                     Row {
                         spacing: 14
-                        Tile { width: 245; height: 112; glyph: 0xF06E4; text: "Yes"; on: app.c.canvas; onClicked: choose(true) }
-                        Tile { width: 245; height: 112; glyph: 0xF056E; text: "No"; on: !app.c.canvas; onClicked: choose(false) }
+                        Tile { width: 245; height: 112; glyph: 0xF06E4; text: Lang.t("Yes"); on: app.c.canvas; onClicked: choose(true) }
+                        Tile { width: 245; height: 112; glyph: 0xF056E; text: Lang.t("No"); on: !app.c.canvas; onClicked: choose(false) }
                     }
                 }
                 Rise {
@@ -1817,7 +1825,7 @@ options: (app.fresh ? [] : [["keep", "As they are"]]).concat([["springy", "Bounc
                     visible: can
                     Text {
                         x: 2
-                        text: "Made by " + cv.author
+                        text: Lang.t("Made by ") + cv.author
                         font.family: pal.font
                         font.pixelSize: 13
                         font.underline: creditMouse.containsMouse
@@ -1841,7 +1849,7 @@ options: (app.fresh ? [] : [["keep", "As they are"]]).concat([["springy", "Bounc
                             x: 20
                             anchors.verticalCenter: parent.verticalCenter
                             spacing: 3
-                            Text { text: "Made by " + cv.author; font.family: pal.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: pal.text }
+                            Text { text: Lang.t("Made by ") + cv.author; font.family: pal.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: pal.text }
                             Text {
                                 text: cv.url.replace("https://", "").split("/")[0]
                                 font.family: pal.font
@@ -1858,7 +1866,7 @@ options: (app.fresh ? [] : [["keep", "As they are"]]).concat([["springy", "Bounc
                             primary: true
                             enabled: cv.fixable && !page.get?.busy
                             opacity: enabled ? 1 : 0.5
-                            text: page.get?.busy ? "Fetching" : page.get?.failed ? "Try again" : "Fetch"
+                            text: page.get?.busy ? Lang.t("Fetching") : page.get?.failed ? Lang.t("Try again") : Lang.t("Fetch")
                             onClicked: app.getCanvas()
                         }
                     }
@@ -1870,8 +1878,8 @@ options: (app.fresh ? [] : [["keep", "As they are"]]).concat([["springy", "Bounc
                     Item {
                         width: parent.width
                         height: 40
-                        Note { anchors.verticalCenter: parent.verticalCenter; visible: !cv.fixable || !!page.get?.failed; text: page.get?.failed ? page.get.note : "Needs " + cv.missing.join(", ") }
-                        Text { textFormat: Text.PlainText; x: 2; anchors.verticalCenter: parent.verticalCenter; visible: !!page.get?.busy; text: page.get?.note || "Starting"; font.family: pal.font; font.pixelSize: 14; color: pal.dim }
+                        Note { anchors.verticalCenter: parent.verticalCenter; visible: !cv.fixable || !!page.get?.failed; text: page.get?.failed ? Lang.said(page.get.note) : Lang.t("Needs ") + cv.missing.join(", ") }
+                        Text { textFormat: Text.PlainText; x: 2; anchors.verticalCenter: parent.verticalCenter; visible: !!page.get?.busy; text: Lang.said(page.get?.note) || Lang.t("Starting"); font.family: pal.font; font.pixelSize: 14; color: pal.dim }
                     }
                 }
                 Item {
@@ -1886,12 +1894,12 @@ options: (app.fresh ? [] : [["keep", "As they are"]]).concat([["springy", "Bounc
                         id: more
                         width: parent.width
                         spacing: 6
-                        Rise { order: 4; height: 48; visible: !app.info.own.canvas; Opt { label: "Workspaces start as"; help: (flip ? [flip + " switches a workspace between the two."] : []).concat([["Normal tiling", "Windows share the screen, as usual."], ["Canvas", "Windows float freely on every workspace from the start."]]); Choice { options: [["toggle", "Normal tiling"], ["always", "Canvas"]]; value: app.c.canvasMode; onPicked: v => app.pick("canvasMode", v) } } }
-                        Rise { order: 5; height: 48; Opt { label: "Move around and zoom"; help: ["Hold " + hold + " and move the mouse to slide the whole desktop. Turn the wheel to zoom in and out.", ["Alt", "Easy to reach, but some apps use Alt with the mouse themselves."]]; Choice { options: [app.c.mod === "ALT" ? ["SUPER", "Super"] : ["ALT", "Alt"], ["SUPER ALT", "Super + Alt"]]; value: app.c.canvasHold; onPicked: v => app.pick("canvasHold", v) } } }
-                        Rise { order: 6; height: 48; Opt { label: "Magnetic windows"; help: ["Drag a window near another and they line up edge to edge. Pull a bit harder to separate them."]; Switch { on: app.c.canvasMagnet; onToggled: app.pick("canvasMagnet", !app.c.canvasMagnet) } } }
-                        Rise { order: 7; height: 48; Opt { label: "Draw a box to open a terminal"; help: ["Hold " + drag + " and drag a rectangle where there is no window. A terminal opens in exactly that spot and size."]; Switch { on: app.c.canvasDraw; onToggled: app.pick("canvasDraw", !app.c.canvasDraw) } } }
-                        Rise { order: 8; height: 48; visible: app.pad; Opt { label: "Touchpad"; help: ["Hold " + touchHold + " and swipe on the touchpad to move around, or pinch to zoom."]; Switch { on: app.c.canvasTouch; onToggled: app.pick("canvasTouch", !app.c.canvasTouch) } } }
-                        Rise { order: 9; height: 40; visible: !cv.input; Note { text: "Joins the input group: your programs can then read all key presses" } }
+                        Rise { order: 4; height: 48; visible: !app.info.own.canvas; Opt { label: Lang.t("Workspaces start as"); help: (flip ? [flip + Lang.t(" switches a workspace between the two.")] : []).concat([[Lang.t("Normal tiling"), Lang.t("Windows share the screen, as usual.")], [Lang.t("Canvas"), Lang.t("Windows float freely on every workspace from the start.")]]); Choice { options: [["toggle", Lang.t("Normal tiling")], ["always", Lang.t("Canvas")]]; value: app.c.canvasMode; onPicked: v => app.pick("canvasMode", v) } } }
+                        Rise { order: 5; height: 48; Opt { label: Lang.t("Move around and zoom"); help: [Lang.t("Hold ") + hold + Lang.t(" and move the mouse to slide the whole desktop. Turn the wheel to zoom in and out."), ["Alt", Lang.t("Easy to reach, but some apps use Alt with the mouse themselves.")]]; Choice { options: [app.c.mod === "ALT" ? ["SUPER", "Super"] : ["ALT", "Alt"], ["SUPER ALT", "Super + Alt"]]; value: app.c.canvasHold; onPicked: v => app.pick("canvasHold", v) } } }
+                        Rise { order: 6; height: 48; Opt { label: Lang.t("Magnetic windows"); help: [Lang.t("Drag a window near another and they line up edge to edge. Pull a bit harder to separate them.")]; Switch { on: app.c.canvasMagnet; onToggled: app.pick("canvasMagnet", !app.c.canvasMagnet) } } }
+                        Rise { order: 7; height: 48; Opt { label: Lang.t("Draw a box to open a terminal"); help: [Lang.t("Hold ") + drag + Lang.t(" and drag a rectangle where there is no window. A terminal opens in exactly that spot and size.")]; Switch { on: app.c.canvasDraw; onToggled: app.pick("canvasDraw", !app.c.canvasDraw) } } }
+                        Rise { order: 8; height: 48; visible: app.pad; Opt { label: Lang.t("Touchpad"); help: [Lang.t("Hold ") + touchHold + Lang.t(" and swipe on the touchpad to move around, or pinch to zoom.")]; Switch { on: app.c.canvasTouch; onToggled: app.pick("canvasTouch", !app.c.canvasTouch) } } }
+                        Rise { order: 9; height: 40; visible: !cv.input; Note { text: Lang.t("Joins the input group: your programs can then read all key presses") } }
                     }
                 }
             }
@@ -1904,18 +1912,18 @@ options: (app.fresh ? [] : [["keep", "As they are"]]).concat([["springy", "Bounc
             Column {
                 width: parent.width
                 spacing: 7
-                Title { text: "The bar" }
+                Title { text: Lang.t("The bar") }
                 Rise {
                     order: 1
                     height: 48
                     visible: app.ready && app.info.monitors.length > 1
-                    Opt { label: "Screen"; help: ["Which screen the bar is on."]; Choice { fit: 340; options: [["", "Automatic"]].concat(app.info.monitors.slice(0, 4).map(m => [m.name, m.name])); value: app.c.monitor; onPicked: v => app.pick("monitor", v) } }
+                    Opt { label: Lang.t("Screen"); help: [Lang.t("Which screen the bar is on.")]; Choice { fit: 340; options: [["", Lang.t("Automatic")]].concat(app.info.monitors.slice(0, 4).map(m => [m.name, m.name])); value: app.c.monitor; onPicked: v => app.pick("monitor", v) } }
                 }
-                Rise { order: 2; height: 48; Opt { label: "Clock"; help: ["How the bar shows the time."]; Choice { options: [[true, "18:24"], [false, "6:24 PM"]]; value: app.c.clock24h; onPicked: v => app.pick("clock24h", v) } } }
-                Rise { order: 3; height: 48; Opt { label: "Workspaces"; help: ["How many workspaces the bar shows. Each is a desktop of its own, with its own windows."]; Slider { from: 1; to: 10; value: app.c.workspaces; onMoved: v => app.pick("workspaces", v) } } }
+                Rise { order: 2; height: 48; Opt { label: Lang.t("Clock"); help: [Lang.t("How the bar shows the time.")]; Choice { options: [[true, "18:24"], [false, "6:24 PM"]]; value: app.c.clock24h; onPicked: v => app.pick("clock24h", v) } } }
+                Rise { order: 3; height: 48; Opt { label: Lang.t("Workspaces"); help: [Lang.t("How many workspaces the bar shows. Each is a desktop of its own, with its own windows.")]; Slider { from: 1; to: 10; value: app.c.workspaces; onMoved: v => app.pick("workspaces", v) } } }
                 Rise {
                     id: readings
-                    readonly property var parts: [["statMemory", "Memory"], ["statCpu", "CPU"], ["statTemp", "Temperature"]]
+                    readonly property var parts: [["statMemory", Lang.t("Memory")], ["statCpu", "CPU"], ["statTemp", Lang.t("Temperature")]]
                     readonly property var on: app.c.stats ? parts.filter(p => app.c[p[0]]) : []
                     property bool open: false
                     order: 4
@@ -1943,7 +1951,7 @@ options: (app.fresh ? [] : [["keep", "As they are"]]).concat([["springy", "Bounc
                             x: 18
                             height: 48
                             spacing: 8
-                            Text { anchors.verticalCenter: parent.verticalCenter; text: "System readings"; font.family: pal.font; font.pixelSize: 14; color: pal.text }
+                            Text { anchors.verticalCenter: parent.verticalCenter; text: Lang.t("System readings"); font.family: pal.font; font.pixelSize: 14; color: pal.text }
                             Text { anchors.verticalCenter: parent.verticalCenter; text: pal.g(0xF0140); rotation: 180 * unfold.value; font.family: pal.icons; font.pixelSize: 18; color: pal.dim }
                             Text {
                                 anchors.verticalCenter: parent.verticalCenter
@@ -1954,7 +1962,7 @@ options: (app.fresh ? [] : [["keep", "As they are"]]).concat([["springy", "Bounc
                                 color: pal.faint
                             }
                         }
-                        Hint { anchors.right: parent.right; awake: rh.hovered; title: "System readings"; lines: ["How busy your memory and processor are, and how warm it runs. Click the row to choose which ones."] }
+                        Hint { anchors.right: parent.right; awake: rh.hovered; title: Lang.t("System readings"); lines: [Lang.t("How busy your memory and processor are, and how warm it runs. Click the row to choose which ones.")] }
                         Switch { x: parent.width - width - 40; y: 10; on: app.c.stats; onToggled: readings.all(!app.c.stats) }
                         Column {
                             y: 48
@@ -1976,15 +1984,15 @@ options: (app.fresh ? [] : [["keep", "As they are"]]).concat([["springy", "Bounc
                         }
                     }
                 }
-                Rise { order: 5; height: 48; visible: app.laptop; Opt { label: "Battery"; help: ["How full the battery is. It turns yellow and then red as it runs out."]; Switch { on: app.c.battery; onToggled: app.pick("battery", !app.c.battery) } } }
-                Rise { order: 6; height: 48; Opt { label: "Brightness"; help: ["A small sun on the bar. Scroll on it to change the screen's brightness."]; Switch { on: app.c.brightness; onToggled: app.pick("brightness", !app.c.brightness) } } }
+                Rise { order: 5; height: 48; visible: app.laptop; Opt { label: Lang.t("Battery"); help: [Lang.t("How full the battery is. It turns yellow and then red as it runs out.")]; Switch { on: app.c.battery; onToggled: app.pick("battery", !app.c.battery) } } }
+                Rise { order: 6; height: 48; Opt { label: Lang.t("Brightness"); help: [Lang.t("A small sun on the bar. Scroll on it to change the screen's brightness.")]; Switch { on: app.c.brightness; onToggled: app.pick("brightness", !app.c.brightness) } } }
                 Rise {
                     order: 7
                     height: 48
                     visible: app.info.externalBrightness && app.info.pkexec
-                    Opt { label: "Dim external monitors too"; dimmed: !app.c.brightness; help: ["Lets the sun control monitors connected by cable. Asks for your password once, to allow it."]; Switch { on: app.c.allowBrightness && app.c.brightness; onToggled: if (app.c.brightness) app.pick("allowBrightness", !app.c.allowBrightness) } }
+                    Opt { label: Lang.t("Dim external monitors too"); dimmed: !app.c.brightness; help: [Lang.t("Lets the sun control monitors connected by cable. Asks for your password once, to allow it.")]; Switch { on: app.c.allowBrightness && app.c.brightness; onToggled: if (app.c.brightness) app.pick("allowBrightness", !app.c.allowBrightness) } }
                 }
-                Rise { order: 8; height: 48; Opt { label: "Descriptions on hover"; help: ["Point at something on the bar and a word about it appears below. Try it on the bar now."]; Switch { on: app.c.tooltips; onToggled: app.pick("tooltips", !app.c.tooltips) } } }
+                Rise { order: 8; height: 48; Opt { label: Lang.t("Descriptions on hover"); help: [Lang.t("Point at something on the bar and a word about it appears below. Try it on the bar now.")]; Switch { on: app.c.tooltips; onToggled: app.pick("tooltips", !app.c.tooltips) } } }
             }
         }
     }
@@ -1996,7 +2004,7 @@ options: (app.fresh ? [] : [["keep", "As they are"]]).concat([["springy", "Bounc
             Column {
                 width: parent.width
                 spacing: 10
-                Title { text: "Keyboard" }
+                Title { text: Lang.t("Keyboard") }
                 Rise {
                     order: 3
                     height: 64
@@ -2007,7 +2015,7 @@ options: (app.fresh ? [] : [["keep", "As they are"]]).concat([["springy", "Bounc
                         color: pal.a(pal.text, trial.activeFocus ? 0.1 : 0.055)
                         border.width: 1
                         border.color: trial.activeFocus ? pal.a(pal.accent, 0.6) : pal.line
-                        Field { id: trial; anchors.fill: parent; anchors.leftMargin: 20; anchors.rightMargin: 20; hint: "Try it here"; font.pixelSize: 19; Keys.onEscapePressed: app.calm() }
+                        Field { id: trial; anchors.fill: parent; anchors.leftMargin: 20; anchors.rightMargin: 20; hint: Lang.t("Try it here"); font.pixelSize: 19; Keys.onEscapePressed: app.calm() }
                     }
                 }
                 Rise {
@@ -2035,12 +2043,12 @@ options: (app.fresh ? [] : [["keep", "As they are"]]).concat([["springy", "Bounc
                     order: 5
                     height: visible ? 48 : 0
                     visible: app.c.kb.length > 1
-                    Opt { label: "Switch with"; help: ["The keys that go to the next keyboard layout."]; Choice { options: [["grp:alt_shift_toggle", "Alt+Shift"], ["grp:ctrl_shift_toggle", "Ctrl+Shift"], ["grp:win_space_toggle", "Super+Space"]]; value: app.c.kbSwitch; onPicked: v => app.pick("kbSwitch", v) } }
+                    Opt { label: Lang.t("Switch with"); help: [Lang.t("The keys that go to the next keyboard layout.")]; Choice { options: [["grp:alt_shift_toggle", "Alt+Shift"], ["grp:ctrl_shift_toggle", "Ctrl+Shift"], ["grp:win_space_toggle", "Super+Space"]]; value: app.c.kbSwitch; onPicked: v => app.pick("kbSwitch", v) } }
                 }
                 Rise {
                     order: 6
                     height: 48
-                    Opt { label: "Caps Lock"; help: ["What the Caps Lock key does when you press it. Esc and Ctrl are popular with programmers."]; Choice { options: [["", "Caps"], ["caps:escape", "Esc"], ["ctrl:nocaps", "Ctrl"], ["caps:super", "Super"], ["caps:none", "Off"]]; value: app.c.caps; onPicked: v => app.pick("caps", v) } }
+                    Opt { label: Lang.t("Caps Lock"); help: [Lang.t("What the Caps Lock key does when you press it. Esc and Ctrl are popular with programmers.")]; Choice { options: [["", "Caps"], ["caps:escape", "Esc"], ["ctrl:nocaps", "Ctrl"], ["caps:super", "Super"], ["caps:none", Lang.t("Off")]]; value: app.c.caps; onPicked: v => app.pick("caps", v) } }
                 }
                 Rise {
                     order: 1
@@ -2053,7 +2061,7 @@ options: (app.fresh ? [] : [["keep", "As they are"]]).concat([["springy", "Bounc
                         border.width: 1
                         border.color: find.activeFocus ? pal.a(pal.accent, 0.6) : pal.line
                         Text { x: 13; anchors.verticalCenter: parent.verticalCenter; text: pal.g(0xF0349); font.family: pal.icons; font.pixelSize: 17; color: find.activeFocus ? pal.accent : pal.faint }
-                        Field { id: find; anchors.fill: parent; anchors.leftMargin: 40; anchors.rightMargin: 12; hint: "Search layouts"; Keys.onEscapePressed: { text = ""; app.calm() } }
+                        Field { id: find; anchors.fill: parent; anchors.leftMargin: 40; anchors.rightMargin: 12; hint: Lang.t("Search layouts"); Keys.onEscapePressed: { text = ""; app.calm() } }
                     }
                 }
                 Rise {
@@ -2126,16 +2134,16 @@ options: (app.fresh ? [] : [["keep", "As they are"]]).concat([["springy", "Bounc
             Column {
                 width: parent.width
                 spacing: 7
-                Title { text: "Mouse" }
-                Rise { order: 1; height: 48; Opt { label: "Speed"; help: ["How far the pointer goes when you move the mouse."]; Slider { from: -1; to: 1; step: 0.05; value: app.c.sensitivity; onMoved: v => app.pick("sensitivity", v) } } }
-                Rise { order: 2; height: 48; Opt { label: "Acceleration"; help: [["Off", "The pointer moves exactly as far as your hand. Best for games."], ["On", "Quick movements go further than slow ones."], ["Default", "Whatever suits your mouse."]]; Choice { options: [["", "Default"], ["flat", "Off"], ["adaptive", "On"]]; value: app.c.accel; onPicked: v => app.pick("accel", v) } } }
-                Rise { order: 3; height: 48; Opt { label: "Natural scrolling"; help: ["The page follows your fingers, like on a phone, instead of moving the other way."]; Switch { on: app.c.natural; onToggled: app.pick("natural", !app.c.natural) } } }
-                Rise { order: 4; height: 48; Opt { label: "Focus windows by"; help: [["Pointing", "The window under the pointer gets your typing."], ["Clicking", "A window gets your typing once you click it."]]; Choice { options: [[1, "Pointing"], [2, "Clicking"]]; value: app.c.follow === 1 ? 1 : app.c.follow === 2 ? 2 : -1; onPicked: v => app.pick("follow", v) } } }
-                Rise { order: 5; height: 40; visible: both; Head { y: 18; text: "Touchpad" } }
-                Rise { order: 3; height: 48; visible: both; Opt { label: "Tap to click"; help: ["A light tap counts as a click, without pressing the touchpad down."]; Switch { on: app.c.padTap; onToggled: app.pick("padTap", !app.c.padTap) } } }
-                Rise { order: 4; height: 48; visible: both; Opt { label: "Natural scrolling"; help: ["The page follows your fingers, like on a phone, instead of moving the other way."]; Switch { on: app.c.padNatural; onToggled: app.pick("padNatural", !app.c.padNatural) } } }
-                Rise { order: 5; height: 48; visible: both; Opt { label: "Off while typing"; help: ["Ignores the touchpad while you type, so your palm can't move the pointer."]; Switch { on: app.c.padTyping; onToggled: app.pick("padTyping", !app.c.padTyping) } } }
-                Rise { order: 6; height: 48; visible: both && !app.info.swipe; Opt { label: "Swipe between workspaces"; help: ["Slide three fingers sideways to go to the next workspace."]; Switch { on: app.c.swipe; onToggled: app.pick("swipe", !app.c.swipe) } } }
+                Title { text: Lang.t("Mouse") }
+                Rise { order: 1; height: 48; Opt { label: Lang.t("Speed"); help: [Lang.t("How far the pointer goes when you move the mouse.")]; Slider { from: -1; to: 1; step: 0.05; value: app.c.sensitivity; onMoved: v => app.pick("sensitivity", v) } } }
+                Rise { order: 2; height: 48; Opt { label: Lang.t("Acceleration"); help: [[Lang.t("Off"), Lang.t("The pointer moves exactly as far as your hand. Best for games.")], [Lang.t("On"), Lang.t("Quick movements go further than slow ones.")], [Lang.t("Default"), Lang.t("Whatever suits your mouse.")]]; Choice { options: [["", Lang.t("Default")], ["flat", Lang.t("Off")], ["adaptive", Lang.t("On")]]; value: app.c.accel; onPicked: v => app.pick("accel", v) } } }
+                Rise { order: 3; height: 48; Opt { label: Lang.t("Natural scrolling"); help: [Lang.t("The page follows your fingers, like on a phone, instead of moving the other way.")]; Switch { on: app.c.natural; onToggled: app.pick("natural", !app.c.natural) } } }
+                Rise { order: 4; height: 48; Opt { label: Lang.t("Focus windows by"); help: [[Lang.t("Pointing"), Lang.t("The window under the pointer gets your typing.")], [Lang.t("Clicking"), Lang.t("A window gets your typing once you click it.")]]; Choice { options: [[1, Lang.t("Pointing")], [2, Lang.t("Clicking")]]; value: app.c.follow === 1 ? 1 : app.c.follow === 2 ? 2 : -1; onPicked: v => app.pick("follow", v) } } }
+                Rise { order: 5; height: 40; visible: both; Head { y: 18; text: Lang.t("Touchpad") } }
+                Rise { order: 3; height: 48; visible: both; Opt { label: Lang.t("Tap to click"); help: [Lang.t("A light tap counts as a click, without pressing the touchpad down.")]; Switch { on: app.c.padTap; onToggled: app.pick("padTap", !app.c.padTap) } } }
+                Rise { order: 4; height: 48; visible: both; Opt { label: Lang.t("Natural scrolling"); help: [Lang.t("The page follows your fingers, like on a phone, instead of moving the other way.")]; Switch { on: app.c.padNatural; onToggled: app.pick("padNatural", !app.c.padNatural) } } }
+                Rise { order: 5; height: 48; visible: both; Opt { label: Lang.t("Off while typing"); help: [Lang.t("Ignores the touchpad while you type, so your palm can't move the pointer.")]; Switch { on: app.c.padTyping; onToggled: app.pick("padTyping", !app.c.padTyping) } } }
+                Rise { order: 6; height: 48; visible: both && !app.info.swipe; Opt { label: Lang.t("Swipe between workspaces"); help: [Lang.t("Slide three fingers sideways to go to the next workspace.")]; Switch { on: app.c.swipe; onToggled: app.pick("swipe", !app.c.swipe) } } }
             }
         }
     }
@@ -2157,7 +2165,7 @@ options: (app.fresh ? [] : [["keep", "As they are"]]).concat([["springy", "Bounc
             Column {
                 width: parent.width
                 spacing: 7
-                Title { text: app.info.monitors.length > 1 ? "Screens" : "Screen" }
+                Title { text: app.info.monitors.length > 1 ? Lang.t("Screens") : Lang.t("Screen") }
                 Flickable {
                     width: parent.width
                     height: Math.min(560, screenList.implicitHeight)
@@ -2187,8 +2195,8 @@ options: (app.fresh ? [] : [["keep", "As they are"]]).concat([["springy", "Bounc
                                     height: 48
                                     visible: mon.modelData.scales.length > 1 && (app.info.monitors.length === 1 || app.inRow)
                                     Opt {
-                                        label: "Size"
-                                        help: ["How big everything is drawn. Higher makes text and buttons larger."]
+                                        label: Lang.t("Size")
+                                        help: [Lang.t("How big everything is drawn. Higher makes text and buttons larger.")]
                                         Slider {
                                             to: mon.sizes.length - 1
                                             value: mon.si
@@ -2196,7 +2204,7 @@ options: (app.fresh ? [] : [["keep", "As they are"]]).concat([["springy", "Bounc
                                             onMoved: v => change(mon.modelData.name, { scale: mon.sizes[v] })
                                             take: n => {
                                                 const percent = n < 5 ? n * 100 : n, s = app.nearScale(mon.modelData, percent)
-                                                if (Math.abs(s * 100 - percent) >= 1) app.say(Math.round(percent) + "% doesn't fit this screen, " + Math.round(s * 100) + "% does")
+                                                if (Math.abs(s * 100 - percent) >= 1) app.say(Math.round(percent) + Lang.t("% doesn't fit this screen, ") + Math.round(s * 100) + Lang.t("% does"))
                                                 change(mon.modelData.name, { scale: s })
                                             }
                                         }
@@ -2206,13 +2214,13 @@ options: (app.fresh ? [] : [["keep", "As they are"]]).concat([["springy", "Bounc
                                     order: 3 + mon.index * 3
                                     height: 48
                                     visible: mon.modelData.rates.length > 1
-                                    Opt { label: "Refresh rate"; help: ["How many pictures a second the screen shows. Higher looks smoother."]; Choice { fit: 340; options: rateChoices(mon.modelData, mon.now.rate); value: mon.now.rate; onPicked: v => change(mon.modelData.name, { rate: v }) } }
+                                    Opt { label: Lang.t("Refresh rate"); help: [Lang.t("How many pictures a second the screen shows. Higher looks smoother.")]; Choice { fit: 340; options: rateChoices(mon.modelData, mon.now.rate); value: mon.now.rate; onPicked: v => change(mon.modelData.name, { rate: v }) } }
                                 }
                                 Rise {
                                     order: 4 + mon.index * 3
                                     height: 48
                                     visible: mon.modelData.hdr
-                                    Opt { label: "HDR"; help: [["In HDR apps", "Turns on for fullscreen games and films made for HDR."], ["Always", "Stays on. Normal colours can look a little different."], ["Off", "Never."]]; Choice { options: [["off", "Off"], ["apps", "In HDR apps"], ["always", "Always"]]; value: mon.now.hdr; onPicked: v => change(mon.modelData.name, { hdr: v }) } }
+                                    Opt { label: "HDR"; help: [[Lang.t("In HDR apps"), Lang.t("Turns on for fullscreen games and films made for HDR.")], [Lang.t("Always"), Lang.t("Stays on. Normal colours can look a little different.")], [Lang.t("Off"), Lang.t("Never.")]]; Choice { options: [["off", Lang.t("Off")], ["apps", Lang.t("In HDR apps")], ["always", Lang.t("Always")]]; value: mon.now.hdr; onPicked: v => change(mon.modelData.name, { hdr: v }) } }
                                 }
                             }
                         }
@@ -2221,7 +2229,7 @@ options: (app.fresh ? [] : [["keep", "As they are"]]).concat([["springy", "Bounc
                 Rise {
                     order: 7
                     height: 48
-                    Opt { label: "Variable refresh rate"; help: ["The screen waits for each frame, so games look smoother and don't tear. Also called G-Sync or FreeSync.", ["Fullscreen", "Only then. Some screens flicker if it is always on."]]; Choice { options: [[0, "Off"], [2, "Fullscreen"], [1, "Always"]]; value: app.c.vrr; onPicked: v => app.pick("vrr", v) } }
+                    Opt { label: Lang.t("Variable refresh rate"); help: [Lang.t("The screen waits for each frame, so games look smoother and don't tear. Also called G-Sync or FreeSync."), [Lang.t("Fullscreen"), Lang.t("Only then. Some screens flicker if it is always on.")]]; Choice { options: [[0, Lang.t("Off")], [2, Lang.t("Fullscreen")], [1, Lang.t("Always")]]; value: app.c.vrr; onPicked: v => app.pick("vrr", v) } }
                 }
             }
         }
@@ -2232,15 +2240,15 @@ options: (app.fresh ? [] : [["keep", "As they are"]]).concat([["springy", "Bounc
         Item {
             id: kp
             readonly property string m: app.c.mod === "ALT" ? "Alt" : "Super"
-            readonly property var parts: [["Shell", "panel"], [app.laptop ? "Laptop keys" : "Media keys", "media"], ["Infinite canvas", "canvas"], ["Windows", "window"], ["From your hyprland.lua", "mine"]]
+            readonly property var parts: [[Lang.t("Shell"), "panel"], [app.laptop ? Lang.t("Laptop keys") : Lang.t("Media keys"), "media"], [Lang.t("Infinite canvas"), "canvas"], [Lang.t("Windows"), "window"], [Lang.t("From your hyprland.lua"), "mine"]]
                 .map(p => [p[0], app.actions.filter(a => a.group === p[1])]).filter(p => p[1].length)
             Column {
                 id: keysTop
                 width: parent.width
                 spacing: 7
-                Title { text: "Shortcuts"; help: ["Click a shortcut, then press the keys you want for it instead."] }
-                Rise { order: 1; height: 48; visible: !app.handmade; Opt { label: "Window shortcuts"; help: [["Preset", "Ready-made keys to close, move, resize and switch windows."], ["Mine", "Keeps the ones in your hyprland.lua."]]; Choice { options: [[true, "Preset"], [false, "Mine"]]; value: app.c.windows; onPicked: v => app.pick("windows", v) } } }
-                Rise { order: 2; height: 48; visible: !app.handmade; Opt { label: "Main key"; help: ["The key you hold for nearly every shortcut. Super is the one with the Windows logo."]; Choice { options: [["SUPER", "Super"], ["ALT", "Alt"]]; value: app.c.mod; onPicked: v => app.setMod(v) } } }
+                Title { text: Lang.t("Shortcuts"); help: [Lang.t("Click a shortcut, then press the keys you want for it instead.")] }
+                Rise { order: 1; height: 48; visible: !app.handmade; Opt { label: Lang.t("Window shortcuts"); help: [[Lang.t("Preset"), Lang.t("Ready-made keys to close, move, resize and switch windows.")], [Lang.t("Mine"), Lang.t("Keeps the ones in your hyprland.lua.")]]; Choice { options: [[true, Lang.t("Preset")], [false, Lang.t("Mine")]]; value: app.c.windows; onPicked: v => app.pick("windows", v) } } }
+                Rise { order: 2; height: 48; visible: !app.handmade; Opt { label: Lang.t("Main key"); help: [Lang.t("The key you hold for nearly every shortcut. Super is the one with the Windows logo.")]; Choice { options: [["SUPER", "Super"], ["ALT", "Alt"]]; value: app.c.mod; onPicked: v => app.setMod(v) } } }
             }
             Flickable {
                 y: keysTop.height + 10
@@ -2274,7 +2282,7 @@ options: (app.fresh ? [] : [["keep", "As they are"]]).concat([["springy", "Bounc
                         visible: app.c.windows && !app.handmade
                         Text {
                             y: 10
-                            text: kp.m + " + 1–0 workspaces  ·  " + kp.m + " + arrows " + (app.c.canvas ? "next window" : "focus") + "  ·  " + kp.m + " + drag move, resize"
+                            text: kp.m + Lang.t(" + 1–0 workspaces  ·  ") + kp.m + Lang.t(" + arrows ") + (app.c.canvas ? Lang.t("next window") : Lang.t("focus")) + "  ·  " + kp.m + Lang.t(" + drag move, resize")
                             font.family: pal.font
                             font.pixelSize: 12
                             color: pal.faint
@@ -2291,11 +2299,11 @@ options: (app.fresh ? [] : [["keep", "As they are"]]).concat([["springy", "Bounc
             Column {
                 width: parent.width
                 spacing: 12
-                Title { text: "Your apps" }
-                Rise { order: 1; height: implicitHeight; AppPick { label: "Terminal"; kind: "terminal"; noun: "a terminal"; list: app.info.apps.terminal; value: app.c.terminal; onPicked: v => app.pick("terminal", v) } }
-                Rise { order: 3; height: implicitHeight; AppPick { label: "Browser"; kind: "browser"; noun: "a browser"; list: app.info.apps.browser; value: app.c.browser; onPicked: v => app.pick("browser", v) } }
-                Rise { order: 5; height: implicitHeight; AppPick { label: "Files"; kind: "files"; noun: "a file manager"; list: app.info.apps.files; value: app.c.files; onPicked: v => app.pick("files", v) } }
-                Rise { order: 8; height: 48; visible: app.lua; Opt { label: "Clipboard history"; help: ["Keeps the texts and pictures you copied in a list, so you can paste older ones again."]; Switch { on: app.c.clipboard; onToggled: app.pick("clipboard", !app.c.clipboard) } } }
+                Title { text: Lang.t("Your apps") }
+                Rise { order: 1; height: implicitHeight; AppPick { label: Lang.t("Terminal"); kind: "terminal"; noun: Lang.t("a terminal"); list: app.info.apps.terminal; value: app.c.terminal; onPicked: v => app.pick("terminal", v) } }
+                Rise { order: 3; height: implicitHeight; AppPick { label: Lang.t("Browser"); kind: "browser"; noun: Lang.t("a browser"); list: app.info.apps.browser; value: app.c.browser; onPicked: v => app.pick("browser", v) } }
+                Rise { order: 5; height: implicitHeight; AppPick { label: Lang.t("Files"); kind: "files"; noun: Lang.t("a file manager"); list: app.info.apps.files; value: app.c.files; onPicked: v => app.pick("files", v) } }
+                Rise { order: 8; height: 48; visible: app.lua; Opt { label: Lang.t("Clipboard history"); help: [Lang.t("Keeps the texts and pictures you copied in a list, so you can paste older ones again.")]; Switch { on: app.c.clipboard; onToggled: app.pick("clipboard", !app.c.clipboard) } } }
             }
         }
     }
@@ -2306,11 +2314,11 @@ options: (app.fresh ? [] : [["keep", "As they are"]]).concat([["springy", "Bounc
             Column {
                 width: parent.width
                 spacing: 7
-                Title { text: "Locking" }
-                Rise { order: 1; height: 48; visible: app.lua && app.info.autologin.can; Opt { label: "Autologin"; help: ["Skips the text login and goes straight to the lock screen."]; Switch { on: app.c.autologin; onToggled: app.pick("autologin", !app.c.autologin) } } }
-                Rise { order: 1; height: 48; visible: app.lua && !app.c.autologin; Opt { label: "Lock at boot"; help: ["Shows the lock screen as soon as the desktop starts. Useful if something else logs you in."]; Switch { on: app.c.lockLogin; onToggled: app.pick("lockLogin", !app.c.lockLogin) } } }
-                Rise { order: 1; height: 48; Opt { label: "Lock after"; help: ["Asks for your password when nothing has been touched for this many minutes."]; Choice { options: [[0, "Never"], [5, "5"], [10, "10"], [15, "15"], [30, "30 min"]]; value: app.c.lockAfter; onPicked: v => app.pick("lockAfter", v) } } }
-                Rise { order: 2; height: 48; Opt { label: "Screen off after"; help: ["Turns the screens off when nothing has been touched for this many minutes."]; Choice { options: [[0, "Never"], [5, "5"], [10, "10"], [15, "15"], [30, "30 min"]]; value: app.c.screenOffAfter; onPicked: v => app.pick("screenOffAfter", v) } } }
+                Title { text: Lang.t("Locking") }
+                Rise { order: 1; height: 48; visible: app.lua && app.info.autologin.can; Opt { label: Lang.t("Autologin"); help: [Lang.t("Skips the text login and goes straight to the lock screen.")]; Switch { on: app.c.autologin; onToggled: app.pick("autologin", !app.c.autologin) } } }
+                Rise { order: 1; height: 48; visible: app.lua && !app.c.autologin; Opt { label: Lang.t("Lock at boot"); help: [Lang.t("Shows the lock screen as soon as the desktop starts. Useful if something else logs you in.")]; Switch { on: app.c.lockLogin; onToggled: app.pick("lockLogin", !app.c.lockLogin) } } }
+                Rise { order: 1; height: 48; Opt { label: Lang.t("Lock after"); help: [Lang.t("Asks for your password when nothing has been touched for this many minutes.")]; Choice { options: [[0, Lang.t("Never")], [5, "5"], [10, "10"], [15, "15"], [30, Lang.t("30 min")]]; value: app.c.lockAfter; onPicked: v => app.pick("lockAfter", v) } } }
+                Rise { order: 2; height: 48; Opt { label: Lang.t("Screen off after"); help: [Lang.t("Turns the screens off when nothing has been touched for this many minutes.")]; Choice { options: [[0, Lang.t("Never")], [5, "5"], [10, "10"], [15, "15"], [30, Lang.t("30 min")]]; value: app.c.screenOffAfter; onPicked: v => app.pick("screenOffAfter", v) } } }
             }
         }
     }
@@ -2319,37 +2327,37 @@ options: (app.fresh ? [] : [["keep", "As they are"]]).concat([["springy", "Bounc
         id: reviewPage
         Item {
             readonly property var values: {
-                const c = app.c, mins = n => n ? n + " min" : "never"
+                const c = app.c, mins = n => n ? n + Lang.t(" min") : Lang.lower(Lang.t("Never"))
                 const moved = app.info.ownBinds.filter(b => c.mine[b.id] !== b.keys).length
                 const changed = app.handmade ? moved + Object.keys(c.keys).length : Object.keys(c.keys).length + (c.windows ? 0 : moved)
                 const name = (kind, v) => app.info.apps[kind].find(a => a[0] === v)?.[1] ?? v
                 const m = app.info.monitors[0]
                 return {
-                    machine: app.laptop ? "Laptop" : "Desktop",
-                    theme: app.themeEntry?.title ?? "As it is",
-                    windows: ({ dwindle: "Dwindle", master: "Master", scrolling: "Scrolling" })[c.layout] + ", " + ({ springy: "bouncy", calm: "fast", off: "no animations", keep: "own animations" })[c.motion],
-                    canvas: !c.canvas ? "No" : app.info.own.canvas ? "Yes" : c.canvasMode === "always" ? "Always on" : "On demand",
-                    bar: (c.clock24h ? "24 h" : "12 h") + ", " + c.workspaces + (c.workspaces === 1 ? " workspace" : " workspaces"),
+                    machine: app.laptop ? Lang.t("Laptop") : Lang.t("Desktop"),
+                    theme: app.themeEntry?.title ?? Lang.t("As it is"),
+                    windows: ({ dwindle: "Dwindle", master: "Master", scrolling: Lang.t("Scrolling") })[c.layout] + ", " + ({ springy: Lang.lower(Lang.t("Bouncy")), calm: Lang.lower(Lang.t("Fast")), off: Lang.t("no animations"), keep: Lang.t("own animations") })[c.motion],
+                    canvas: !c.canvas ? Lang.t("No") : app.info.own.canvas ? Lang.t("Yes") : c.canvasMode === "always" ? Lang.t("Always on") : Lang.t("On demand"),
+                    bar: (c.clock24h ? "24 h" : "12 h") + ", " + c.workspaces + (c.workspaces === 1 ? Lang.t(" workspace") : Lang.t(" workspaces")),
                     keyboard: c.kb.map(k => app.layoutName(k)).join(", "),
-                    pointer: c.sensitivity === 0 ? "Normal speed" : "Speed " + (c.sensitivity > 0 ? "+" : "−") + Math.round(Math.abs(c.sensitivity) * 100) + "%",
+                    pointer: c.sensitivity === 0 ? Lang.t("Normal speed") : Lang.t("Speed ") + (c.sensitivity > 0 ? "+" : "−") + Math.round(Math.abs(c.sensitivity) * 100) + "%",
                     screens: m ? Math.round(c.screens[m.name].scale * 100) + "%, " + c.screens[m.name].rate + " Hz" : "",
-                    keys: (c.windows && !app.handmade ? "Preset" : "Mine") + (changed ? ", " + changed + " changed" : ""),
-                    apps: [name("terminal", c.terminal), name("browser", c.browser)].filter(x => x).join(", ") || "None found",
-                    lock: [c.autologin ? "autologin" : c.lockLogin ? "at boot" : "", c.lockAfter ? "after " + mins(c.lockAfter) : ""].filter(x => x).join(", ").replace(/^./, x => x.toUpperCase()) || "By hand"
+                    keys: (c.windows && !app.handmade ? Lang.t("Preset") : Lang.t("Mine")) + (changed ? ", " + changed + Lang.t(" changed") : ""),
+                    apps: [name("terminal", c.terminal), name("browser", c.browser)].filter(x => x).join(", ") || Lang.t("None found"),
+                    lock: [c.autologin ? Lang.lower(Lang.t("Autologin")) : c.lockLogin ? Lang.t("at boot") : "", c.lockAfter ? Lang.t("after ") + mins(c.lockAfter) : ""].filter(x => x).join(", ").replace(/^./, x => x.toUpperCase()) || Lang.t("By hand")
                 }
             }
             readonly property var notes: {
                 const out = []
-                if (app.jobs.some(j => j[0] === "permissions")) out.push("Asks for your password once")
-                if (Object.values(app.fetching).some(f => f.busy)) out.push("Still installing: goes on after you close this")
-                if (app.info.rivals.length) out.push("Also running, turn off: " + app.info.rivals.join(", "))
-                if (app.info.missing.length) out.push("Not installed: " + app.info.missing.join(", "))
+                if (app.jobs.some(j => j[0] === "permissions")) out.push(Lang.t("Asks for your password once"))
+                if (Object.values(app.fetching).some(f => f.busy)) out.push(Lang.t("Still installing: goes on after you close this"))
+                if (app.info.rivals.length) out.push(Lang.t("Also running, turn off: ") + app.info.rivals.join(", "))
+                if (app.info.missing.length) out.push(Lang.t("Not installed: ") + app.info.missing.join(", "))
                 return out
             }
             Column {
                 width: parent.width
                 spacing: 16
-                Title { text: "All good?" }
+                Title { text: Lang.t("All good?") }
                 Grid {
                     columns: 2
                     spacing: 12
@@ -2373,7 +2381,7 @@ options: (app.fresh ? [] : [["keep", "As they are"]]).concat([["springy", "Bounc
                                 Behavior on scale { NumberAnimation { duration: 160; easing.type: Easing.OutBack } }
                                 Behavior on color { ColorAnimation { duration: 140 } }
                                 Text { x: 16; y: 14; text: pal.g(rc.modelData.icon); font.family: pal.icons; font.pixelSize: 19; color: pal.accent }
-                                Text { x: 44; y: 15; text: rc.modelData.label; font.family: pal.font; font.pixelSize: 13; color: pal.dim }
+                                Text { x: 44; y: 15; text: Lang.t(rc.modelData.label); font.family: pal.font; font.pixelSize: 13; color: pal.dim }
                                 Text { x: 16; y: 43; width: 216; elide: Text.ElideRight; text: values[rc.modelData.id]; font.family: pal.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: pal.text }
                                 MouseArea { id: rm; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: app.go(rc.modelData.id) }
                             }
@@ -2487,7 +2495,7 @@ options: (app.fresh ? [] : [["keep", "As they are"]]).concat([["springy", "Bounc
                         anchors.horizontalCenter: parent.horizontalCenter
                         visible: !end.won
                         opacity: 1 - hush.value
-                        text: failed ? "That didn't work" : "Setting up…"
+                        text: failed ? Lang.t("That didn't work") : Lang.t("Setting up…")
                         font.family: pal.font
                         font.pixelSize: 38
                         font.weight: Font.Bold
@@ -2498,7 +2506,7 @@ options: (app.fresh ? [] : [["keep", "As they are"]]).concat([["springy", "Bounc
                         anchors.horizontalCenter: parent.horizontalCenter
                         visible: end.won
                         Repeater {
-                            model: Array.from("All yours")
+                            model: Array.from(Lang.t("All yours"))
                             Text {
                                 id: letter
                                 required property string modelData
@@ -2547,7 +2555,7 @@ options: (app.fresh ? [] : [["keep", "As they are"]]).concat([["springy", "Bounc
                                 color: job.st.state === "fail" ? pal.bad : job.st.state === "skip" ? pal.warn : job.st.state === "" ? pal.faint : pal.accent
                             }
                             Text { x: 38; anchors.verticalCenter: parent.verticalCenter; text: job.modelData[1]; font.family: pal.font; font.pixelSize: 15; color: job.st.state === "" ? pal.faint : pal.text }
-                            Text { textFormat: Text.PlainText; anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; width: Math.min(implicitWidth, 260); elide: Text.ElideRight; text: job.modelData[0] === "settings" && failed ? "" : job.st.note; font.family: pal.font; font.pixelSize: 13; color: pal.dim }
+                            Text { textFormat: Text.PlainText; anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; width: Math.min(implicitWidth, 260); elide: Text.ElideRight; text: job.modelData[0] === "settings" && failed ? "" : Lang.said(job.st.note); font.family: pal.font; font.pixelSize: 13; color: pal.dim }
                         }
                     }
                 }
@@ -2561,7 +2569,7 @@ options: (app.fresh ? [] : [["keep", "As they are"]]).concat([["springy", "Bounc
                     maximumLineCount: 4
                     elide: Text.ElideRight
                     bottomPadding: 18
-                    text: (why ? why + "\n" : "") + "Your old settings are back."
+                    text: (why ? Lang.said(why) + "\n" : "") + Lang.t("Your old settings are back.")
                     font.family: pal.font
                     font.pixelSize: 13
                     lineHeight: 1.35
@@ -2596,7 +2604,7 @@ options: (app.fresh ? [] : [["keep", "As they are"]]).concat([["springy", "Bounc
                                     anchors.centerIn: parent
                                     spacing: 11
                                     Caps { anchors.horizontalCenter: parent.horizontalCenter; keys: app.keysOf(tipc.modelData) }
-                                    Text { anchors.horizontalCenter: parent.horizontalCenter; text: tipc.modelData.label; font.family: pal.font; font.pixelSize: 13; color: pal.a(pal.text, 0.85) }
+                                    Text { anchors.horizontalCenter: parent.horizontalCenter; text: Lang.said(tipc.modelData.label); font.family: pal.font; font.pixelSize: 13; color: pal.a(pal.text, 0.85) }
                                 }
                             }
                         }
@@ -2606,7 +2614,7 @@ options: (app.fresh ? [] : [["keep", "As they are"]]).concat([["springy", "Bounc
                     anchors.horizontalCenter: parent.horizontalCenter
                     visible: end.won && app.relogin
                     opacity: pal.clamp(end.age * 2.5 - 2)
-                    text: "Log out once to start the canvas gestures."
+                    text: Lang.t("Log out once to start the canvas gestures.")
                     bottomPadding: 18
                     font.family: pal.font
                     font.pixelSize: 13
@@ -2619,10 +2627,10 @@ options: (app.fresh ? [] : [["keep", "As they are"]]).concat([["springy", "Bounc
                     opacity: pal.clamp(end.failed ? full.value : last.value)
                     transform: Translate { y: end.failed ? 0 : 26 * (1 - last.value) }
                     spacing: 12
-                    Btn { visible: failed; big: true; text: "Back"; onClicked: { app.outcome = ""; app.go("review") } }
-                    Btn { visible: failed; big: true; text: "Close"; onClicked: app.close() }
-                    Btn { visible: done && app.relogin; big: true; text: "Log out"; onClicked: { app.close(); app.run(Hypr.logoutCommand) } }
-                    Btn { visible: done; big: true; primary: true; text: app.relogin ? "Later" : "Done"; onClicked: app.close() }
+                    Btn { visible: failed; big: true; text: Lang.t("Back"); onClicked: { app.outcome = ""; app.go("review") } }
+                    Btn { visible: failed; big: true; text: Lang.t("Close"); onClicked: app.close() }
+                    Btn { visible: done && app.relogin; big: true; text: Lang.t("Log out"); onClicked: { app.close(); app.run(Hypr.logoutCommand) } }
+                    Btn { visible: done; big: true; primary: true; text: app.relogin ? Lang.t("Later") : Lang.t("Done"); onClicked: app.close() }
                 }
             }
         }
@@ -3055,8 +3063,8 @@ options: (app.fresh ? [] : [["keep", "As they are"]]).concat([["springy", "Bounc
                     MouseArea { id: chipM; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: ap.picked(chip.modelData[0]) }
                 }
             }
-            Text { textFormat: Text.PlainText; visible: !!ap.get && (ap.get.busy || ap.get.failed); width: Math.min(implicitWidth, ap.width); wrapMode: Text.Wrap; height: Math.max(42, implicitHeight); verticalAlignment: Text.AlignVCenter; text: ap.get?.note || "Starting"; font.family: pal.font; font.pixelSize: 14; color: ap.get?.failed ? pal.warn : pal.dim }
-            Text { visible: ap.list.length === 0 && !ap.value && ap.offers.length === 0; height: 42; verticalAlignment: Text.AlignVCenter; text: "None installed"; font.family: pal.font; font.pixelSize: 14; color: pal.faint }
+            Text { textFormat: Text.PlainText; visible: !!ap.get && (ap.get.busy || ap.get.failed); width: Math.min(implicitWidth, ap.width); wrapMode: Text.Wrap; height: Math.max(42, implicitHeight); verticalAlignment: Text.AlignVCenter; text: Lang.said(ap.get?.note) || Lang.t("Starting"); font.family: pal.font; font.pixelSize: 14; color: ap.get?.failed ? pal.warn : pal.dim }
+            Text { visible: ap.list.length === 0 && !ap.value && ap.offers.length === 0; height: 42; verticalAlignment: Text.AlignVCenter; text: Lang.t("None installed"); font.family: pal.font; font.pixelSize: 14; color: pal.faint }
         }
         // the menu and the warning share this place, and turn into each other
         Item {
@@ -3137,11 +3145,11 @@ options: (app.fresh ? [] : [["keep", "As they are"]]).concat([["springy", "Bounc
                             Column {
                                 anchors.verticalCenter: parent.verticalCenter
                                 spacing: 1
-                                Text { text: "Proprietary software"; font.family: pal.font; font.pixelSize: 11; font.weight: Font.Bold; font.letterSpacing: 2; font.capitalization: Font.AllUppercase; color: pal.danger }
+                                Text { text: Lang.t("Proprietary software"); font.family: pal.font; font.pixelSize: 11; font.weight: Font.Bold; font.letterSpacing: 2; font.capitalization: Font.AllUppercase; color: pal.danger }
                                 Text { text: ap.held?.[2] ?? ""; font.family: pal.font; font.pixelSize: 24; font.weight: Font.Bold; color: pal.text }
                             }
                         }
-                        Text { width: parent.width; wrapMode: Text.Wrap; text: ask.why[0] + " Installing it binds you to its terms."; font.family: pal.font; font.pixelSize: 14; lineHeight: 1.2; color: pal.a(pal.text, 0.82) }
+                        Text { width: parent.width; wrapMode: Text.Wrap; text: Lang.t(ask.why[0]) + Lang.t(" Installing it binds you to its terms."); font.family: pal.font; font.pixelSize: 14; lineHeight: 1.2; color: pal.a(pal.text, 0.82) }
                         // its terms, right here: there may be no browser yet
                         Rectangle {
                             id: terms
@@ -3162,14 +3170,14 @@ options: (app.fresh ? [] : [["keep", "As they are"]]).concat([["springy", "Bounc
                                 id: reader
                                 command: ["python3", Quickshell.shellPath("setup.py"), "terms", terms.about]
                                 stdout: StdioCollector { onStreamFinished: if (text && terms.about === ap.held[0]) { termsRoll.contentY = 0; terms.text = text.trim() } }
-                                onExited: code => { if (terms.about !== ap.held[0]) { terms.text = ""; terms.load() } else if (code !== 0) { terms.text = "Couldn't load it. It is at " + ask.why[2]; terms.about = "" } }
+                                onExited: code => { if (terms.about !== ap.held[0]) { terms.text = ""; terms.load() } else if (code !== 0) { terms.text = Lang.t("Couldn't load it. It is at ") + ask.why[2]; terms.about = "" } }
                             }
                             Flickable {
                                 id: termsRoll
                                 anchors.fill: parent
                                 contentHeight: termsT.implicitHeight + 28
                                 boundsBehavior: Flickable.StopAtBounds
-                                Text { id: termsT; x: 16; y: 14; width: parent.width - 36; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: terms.text || "Loading"; font.family: pal.font; font.pixelSize: 12; lineHeight: 1.25; color: pal.dim }
+                                Text { id: termsT; x: 16; y: 14; width: parent.width - 36; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: terms.text || Lang.t("Loading"); font.family: pal.font; font.pixelSize: 12; lineHeight: 1.25; color: pal.dim }
                             }
                             Rectangle {
                                 anchors.right: parent.right
@@ -3185,11 +3193,11 @@ options: (app.fresh ? [] : [["keep", "As they are"]]).concat([["springy", "Bounc
                         Item {
                             width: parent.width
                             height: 44
-                            Btn { quiet: true; x: -14; text: terms.open ? "Hide the terms" : "Read the terms"; onClicked: terms.open = !terms.open }
+                            Btn { quiet: true; x: -14; text: terms.open ? Lang.t("Hide the terms") : Lang.t("Read the terms"); onClicked: terms.open = !terms.open }
                             Row {
                                 anchors.right: parent.right
                                 spacing: 8
-                                Btn { id: no; text: "Cancel"; onClicked: ap.asking = null }
+                                Btn { id: no; text: Lang.t("Cancel"); onClicked: ap.asking = null }
                                 // held down, not clicked: nobody accepts this by accident
                                 Rectangle {
                                     id: yes
@@ -3217,7 +3225,7 @@ options: (app.fresh ? [] : [["keep", "As they are"]]).concat([["springy", "Bounc
                                         color: "transparent"
                                         Rectangle { width: parent.width * yes.fill; height: parent.height; color: pal.a(pal.danger, 0.75) }
                                     }
-                                    Text { id: yesT; anchors.centerIn: parent; text: "Hold to accept"; font.family: pal.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: pal.text }
+                                    Text { id: yesT; anchors.centerIn: parent; text: Lang.t("Hold to accept"); font.family: pal.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: pal.text }
                                     MouseArea { id: yesM; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor }
                                     Ring { shown: yes.activeFocus }
                                 }
@@ -3249,7 +3257,7 @@ options: (app.fresh ? [] : [["keep", "As they are"]]).concat([["springy", "Bounc
                 Ring { shown: shop.activeFocus }
                 Spring { id: unroll; omega: 17; zeta: shop.open ? 0.76 : 1; target: shop.open ? 1 : 0 }
                 Text { x: 17; height: 42; verticalAlignment: Text.AlignVCenter; text: pal.g(0xF01DA); font.family: pal.icons; font.pixelSize: 18; color: pal.accent }
-                Text { id: shopName; x: 41; height: 42; verticalAlignment: Text.AlignVCenter; text: ap.list.length ? "Install another" : "Install " + ap.noun; font.family: pal.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: pal.text }
+                Text { id: shopName; x: 41; height: 42; verticalAlignment: Text.AlignVCenter; text: ap.list.length ? Lang.t("Install another") : Lang.t("Install ") + ap.noun; font.family: pal.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: pal.text }
                 Text { x: parent.width - 32; height: 42; verticalAlignment: Text.AlignVCenter; text: pal.g(0xF0140); rotation: 180 * shop.t; font.family: pal.icons; font.pixelSize: 18; color: pal.dim }
                 MouseArea { id: shopM; width: parent.width; height: 42; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: app.shop = shop.open ? "" : ap.kind }
                 Repeater {
@@ -3289,10 +3297,10 @@ options: (app.fresh ? [] : [["keep", "As they are"]]).concat([["springy", "Bounc
                                     color: pal.a(pal.danger, 0.16)
                                     border.width: 1
                                     border.color: pal.a(pal.danger, 0.5)
-                                    Text { id: closedT; anchors.centerIn: parent; text: "Proprietary"; font.family: pal.font; font.pixelSize: 10; font.weight: Font.DemiBold; color: pal.danger }
+                                    Text { id: closedT; anchors.centerIn: parent; text: Lang.t("Proprietary"); font.family: pal.font; font.pixelSize: 10; font.weight: Font.DemiBold; color: pal.danger }
                                 }
                             }
-                            Text { text: ware.modelData[3]; font.family: pal.font; font.pixelSize: 12; color: pal.dim }
+                            Text { text: Lang.t(ware.modelData[3]); font.family: pal.font; font.pixelSize: 12; color: pal.dim }
                         }
                         Text { anchors.right: parent.right; anchors.rightMargin: 14; anchors.verticalCenter: parent.verticalCenter; text: pal.g(0xF01DA); font.family: pal.icons; font.pixelSize: 19; color: wareM.containsMouse ? pal.accent : pal.faint }
                         MouseArea { id: wareM; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: ware.take() }
@@ -3305,7 +3313,7 @@ options: (app.fresh ? [] : [["keep", "As they are"]]).concat([["springy", "Bounc
     component Caps: Row {
         id: caps
         property var keys: ""
-        property var parts: keys ? Format.prettyKeys(keys) : []
+        property var parts: keys ? Lang.keys(Format.prettyKeys(keys)) : []
         spacing: 4
         Repeater {
             model: caps.parts
@@ -3367,13 +3375,13 @@ options: (app.fresh ? [] : [["keep", "As they are"]]).concat([["springy", "Bounc
             x: 16
             anchors.verticalCenter: parent.verticalCenter
             spacing: 10
-            Text { id: actT; text: row.act.label; font.family: pal.font; font.pixelSize: 14; color: row.keys ? pal.text : pal.faint }
+            Text { id: actT; text: Lang.said(row.act.label); font.family: pal.font; font.pixelSize: 14; color: row.keys ? pal.text : pal.faint }
             Text {
                 anchors.baseline: actT.baseline
                 visible: !!row.replaces && !row.listening
                 width: Math.min(implicitWidth, 170)
                 elide: Text.ElideRight
-                text: "replaces " + (row.replaces?.label ?? "").toLowerCase()
+                text: Lang.t("replaces ") + Lang.lower(Lang.said(row.replaces?.label ?? ""))
                 font.family: pal.font
                 font.pixelSize: 12
                 color: pal.a(pal.warn, 0.85)
@@ -3387,13 +3395,13 @@ options: (app.fresh ? [] : [["keep", "As they are"]]).concat([["springy", "Bounc
             // back to the default, and off
             Loader { active: row.changed; anchors.verticalCenter: parent.verticalCenter; sourceComponent: Mini { shown: rowH.hovered && !row.listening; glyph: 0xF0450; onClicked: { app.endCapture(); app.setKeys(row.act, app.defaultKeys(row.act)) } } }
             Loader { active: !!row.keys; anchors.verticalCenter: parent.verticalCenter; sourceComponent: Mini { shown: rowH.hovered && !row.listening; glyph: 0xF0156; onClicked: { app.endCapture(); app.setKeys(row.act, false) } } }
-            Caps { visible: !row.listening && !!row.keys; anchors.verticalCenter: parent.verticalCenter; parts: !row.keys ? [] : Format.prettyKeys(row.keys).map(p => /^XF86[^+]*$/.test(row.keys) ? p + " key" : p) }
-            Caps { visible: row.listening && app.heldMods.length > 0; anchors.verticalCenter: parent.verticalCenter; parts: app.heldMods.map(m => Format.prettyKeys(m)[0]) }
+            Caps { visible: !row.listening && !!row.keys; anchors.verticalCenter: parent.verticalCenter; parts: !row.keys ? [] : Lang.keys(Format.prettyKeys(row.keys)).map(p => /^XF86[^+]*$/.test(row.keys) ? p + Lang.t(" key") : p) }
+            Caps { visible: row.listening && app.heldMods.length > 0; anchors.verticalCenter: parent.verticalCenter; parts: app.heldMods.map(m => Lang.keys(Format.prettyKeys(m))[0]) }
             Text {
                 visible: row.listening || !row.keys
                 anchors.verticalCenter: parent.verticalCenter
                 rightPadding: 6
-                text: row.listening ? "Press keys…" : "Off"
+                text: row.listening ? Lang.t("Press keys…") : Lang.t("Off")
                 font.family: pal.font
                 font.pixelSize: 13
                 color: row.listening ? pal.accent : pal.faint

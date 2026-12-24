@@ -13,8 +13,9 @@ local function ipc(call) return hl.dsp.exec_cmd("qs -p '" .. shell .. "/shell.qm
 local function script(name, args) return hl.dsp.exec_cmd("'" .. shell .. "/scripts/" .. name .. "'" .. (args and " " .. args or "")) end
 
 bind(mainMod .. " + S", ipc("calendar toggle"), "Calendar")
-bind(mainMod .. " + N", hl.dsp.exec_cmd("alacritty -e nmtui"), "Network")
-bind(mainMod .. " + V", hl.dsp.exec_cmd("pavucontrol"), "Volume")
+bind(mainMod .. " + N", ipc("network toggle"), "Wi-Fi")
+bind(mainMod .. " + V", ipc("audio toggle"), "Volume")
+bind(mainMod .. " + A", ipc("performance toggle"), "Performance center")
 bind(mainMod .. " + E", script("open", "files"), "Files")
 bind(mainMod .. " + R", ipc("shell reload"), "Reload the shell")
 bind("XF86PowerOff", script("lock"), "Lock", { locked = true })

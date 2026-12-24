@@ -1,0 +1,118 @@
+Small and quick
+Fast and plain
+The open classic
+The open classic, takes hours to build
+What Chrome is made from
+Everything can be changed
+Driven by the keyboard
+Light and simple
+Full of features, from KDE
+Very light
+Closed source, from an advertising company. Nobody outside Google can check everything it does.
+Partly closed source, from Vivaldi Technologies: the interface can't be freely changed or shared.
+Shortcut
+Focus
+Move window
+Force quit
+Close window
+Fullscreen
+Float window
+Resize window
+Turn split
+Submap
+Log out
+Pseudotile
+Scratchpad
+Workspace %1
+Move to workspace %1
+Next workspace
+Previous workspace
+Move to next workspace
+Move to previous workspace
+No password given
+Didn't work
+Nothing to install
+Waiting for your password
+Looking up packages
+Download failed
+Downloading
+Building
+Building, %1 of %2
+Update the system first (sudo pacman -Syu), then try again
+Update the system first, then try again
+Another package manager is busy, try again when it is done
+Still needs %1
+Pick one with the theme switcher
+Hyprland found errors in the new config, so it was put back
+%1 isn't installed
+%1 took too long
+%1 failed
+Not installed with git
+Couldn't reach the update server
+You edited %1
+Your copy has commits of its own
+Update didn't start, went back: %1
+The bar won't stop
+The bar didn't load
+No such backup
+That backup is damaged
+Can't read this file
+The wallpaper didn't load
+yin didn't start
+yin can't play this file
+yin didn't take the wallpaper
+Unknown theme
+Not a theme
+Theme switch failed
+Not a picture or video
+A name is needed
+Only your own themes can be removed
+This one is in use
+No such folder
+Not allowed to look in there
+Software
+Hardware
+System
+Profile
+Kernel Version
+Init System
+Compositor
+Desktop Shell
+Qt Version
+Graphics Platform
+Packages
+Processors
+Memory
+Graphics Processor
+Graphics Processor %1
+Manufacturer
+Product Name
+Hostname
+User
+Uptime
+Charging
+Discharging
+Full
+Not charging
+Kernel
+Desktop
+Processor
+Graphics
+Your earlier Hyprland settings
+Also:
+Keep them? You can change this later from the logo. [Enter/n]
+Kept
+Not used. The files are still there
+Left click
+Right click
+Middle click
+Scroll down
+Scroll up
+Page Up
+Page Down
+Print Screen
+Space
+Enter
+Mic mute
+Play
+Pause

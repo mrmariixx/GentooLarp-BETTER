@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Effects
 import Quickshell
 import Quickshell.Io
 import Quickshell.Widgets
@@ -241,7 +240,7 @@ Item {
     Text {
         anchors.horizontalCenter: parent.horizontalCenter
         y: view.y + 34
-        text: "No apps match “" + launcher.query.trim() + "”"
+        text: Lang.t("No apps match “") + launcher.query.trim() + "”"
         textFormat: Text.PlainText
         color: launcher.textColor
         font.pixelSize: 13
@@ -283,18 +282,13 @@ Item {
                 height: launcher.cellHeight
                 visible: launcher.results.length > 0
 
-                Rectangle {
+                Glow {
                     anchors.fill: parent
                     anchors.margins: 2
                     radius: 18
                     color: launcher.accent
                     opacity: 0.4
-                    layer.enabled: true
-                    layer.effect: MultiEffect {
-                        blurEnabled: true
-                        blur: 1.0
-                        blurMax: 24
-                    }
+                    soft: 24
                 }
                 Rectangle {
                     anchors.fill: parent

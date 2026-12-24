@@ -28,10 +28,15 @@ StatPill {
     onLevelChanged: { if (!known) { shownLevel.snap(); known = level > 0 } stirred = true; settle.restart() }
     onChargingChanged: { stirred = true; settle.restart() }
     Timer { id: settle; interval: 2500; onTriggered: pill.stirred = false }
-    property real pace: visible && (lively || charging || stirred || hovered) ? 1 : 0
+    // Charging takes hours, so the bubbles rise in a few small steps a second instead of with every
+    // frame of the screen; and a full battery on its charger has nothing to show.
+    readonly property bool moving: lively || stirred || hovered
+    readonly property bool gaining: charging && level < 99 && !ShellConfig.lite
+    property real pace: visible && (moving || gaining) ? 1 : 0
     Behavior on pace { NumberAnimation { duration: 900; easing.type: Easing.InOutQuad } }
     property real time: 0
-    FrameAnimation { running: pill.visible && pill.pace > 0.01; onTriggered: pill.time += Math.min(frameTime, 0.05) * pill.pace }
+    Timer { interval: 100; repeat: true; running: pill.visible && pill.gaining && !pill.moving; onTriggered: pill.time += 0.1 }
+    FrameAnimation { running: pill.visible && pill.pace > 0.01 && (pill.moving || !pill.gaining); onTriggered: pill.time += Math.min(frameTime, 0.05) * pill.pace }
 
     // almost empty: a slow pulse for attention
     readonly property bool low: level <= 10 && !charging

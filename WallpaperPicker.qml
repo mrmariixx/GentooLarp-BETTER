@@ -7,7 +7,7 @@ import QtMultimedia
 
 // Every wallpaper at once: slanted cards across the screen, the chosen one wide open. Super+W.
 // The files come from theme-picker/themes.py ("papers"); "put" shows one and recolours the shell.
-// The window only exists while it is open.
+// The window only exists while it is open. Typing searches.
 Scope {
     id: picker
 
@@ -25,20 +25,76 @@ Scope {
     property bool failed: false
     property int cursor: 0
 
-    readonly property bool italian: Qt.locale().name.startsWith("it")
     readonly property var groups: [["red", "#ff4d3d"], ["orange", "#ff9f2e"], ["yellow", "#ffd83d"], ["green", "#3ecf5a"],
                                    ["blue", "#3d9bff"], ["purple", "#9a5cff"], ["pink", "#ff72b6"], ["grey", "#a9a9a9"]]
-    readonly property var items: {
+    readonly property var filtered: {
         if (filter === "all") return papers
         if (filter === "live") return papers.filter(p => p.video)
         if (filter === "favourites") return papers.filter(p => favourites.includes(p.path))
         return papers.filter(p => (thumbs[p.path] ?? [])[1] === filter)
     }
+    readonly property var items: search(filtered, query)
+
+    // ---- search: just type ----
+    // Every word has to be found: in the name, as the colour, or as "live". The best matches come first.
+    property string query: ""
+    // Names of files are mostly English; whoever searches in another language finds them too, from
+    // the "@search" words of its file in i18n, as soon as enough of a word is there.
+    readonly property var dictionary: Lang.texts["@search"] ?? ({})
+    function english(word) {
+        if (dictionary[word]) return dictionary[word].split(" ")
+        return word.length < 4 ? [] : [].concat(...Object.keys(dictionary).filter(k => k.startsWith(word)).map(k => dictionary[k].split(" ")))
+    }
+    function bare(s) { return s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "") }
+    // the words of every name, worked out once and not with every key
+    readonly property var words: {
+        const out = {}
+        for (const p of papers) out[p.path] = bare(p.name).split(/[^a-z0-9\u00c0-\uffff]+/).filter(w => w)
+        return out
+    }
+    // whether two words are one slip of the finger apart
+    function slip(a, b) {
+        if (a.length < 4 || Math.abs(a.length - b.length) > 1) return false
+        // from the front and from the back: at most one letter may be left between, or two that swapped
+        const least = Math.min(a.length, b.length)
+        let front = 0, back = 0
+        while (front < least && a.charAt(front) === b.charAt(front)) front++
+        while (back < least - front && a.charAt(a.length - 1 - back) === b.charAt(b.length - 1 - back)) back++
+        const left = Math.max(a.length, b.length) - front - back
+        return left < 2 || left === 2 && a.length === b.length && a.charAt(front) === b.charAt(front + 1) && a.charAt(front + 1) === b.charAt(front)
+    }
+    function fits(term, paper) {
+        const colour = (thumbs[paper.path] ?? [])[1] ?? ""
+        var best = 0
+        for (const w of words[paper.path] ?? []) {
+            const s = w === term ? 10 : w.startsWith(term) ? 8 : term.length > 2 && w.includes(term) ? 5 : slip(term, w) || slip(term, w.slice(0, term.length)) || slip(term, w.slice(0, term.length + 1)) ? 2 : 0
+            if (s > best) best = s
+        }
+        if (best < 6 && (term.length > 2 && colour.startsWith(term) || paper.video && (term === "live" || term === "video"))) best = 6
+        return best
+    }
+    function search(list, text) {
+        const terms = bare(text).split(/\s+/).filter(w => w).map(w => [w].concat(english(w)))
+        if (!terms.length) return list
+        const found = []
+        list.forEach((paper, at) => {
+            var total = 0
+            for (const any of terms) {
+                const s = Math.max(...any.map(w => fits(w, paper)))
+                if (!s) return
+                total += s
+            }
+            found.push([total, at, paper])
+        })
+        return found.sort((a, b) => b[0] - a[0] || a[1] - b[1]).map(f => f[2])
+    }
+    onQueryChanged: if (query !== "") cursor = 0; else Qt.callLater(find)
     onItemsChanged: cursor = Math.max(0, Math.min(items.length - 1, cursor))
 
     function toggle() { if (open) close(); else show() }
     function show() {
         failed = false
+        query = ""
         gone.stop()
         fresh = true
         lister.running = true
@@ -181,19 +237,27 @@ Scope {
                     event.accepted = true
                     const far = event.modifiers & Qt.ShiftModifier ? 5 : 1
                     switch (event.key) {
-                    case Qt.Key_Escape: picker.close(); break
-                    case Qt.Key_Left: case Qt.Key_H: picker.step(-far); break
-                    case Qt.Key_Right: case Qt.Key_L: picker.step(far); break
+                    case Qt.Key_Escape: if (picker.query !== "") picker.query = ""; else picker.close(); break
+                    case Qt.Key_Left: picker.step(-far); break
+                    case Qt.Key_Right: picker.step(far); break
                     case Qt.Key_PageUp: picker.step(-8); break
                     case Qt.Key_PageDown: picker.step(8); break
                     case Qt.Key_Home: picker.step(-1e6); break
                     case Qt.Key_End: picker.step(1e6); break
                     case Qt.Key_Tab: picker.turn(1); break
                     case Qt.Key_Backtab: picker.turn(-1); break
-                    case Qt.Key_F: picker.favourite(picker.items[picker.cursor]?.path); break
-                    case Qt.Key_R: picker.cursor = Math.floor(Math.random() * picker.items.length); break
-                    case Qt.Key_Return: case Qt.Key_Enter: case Qt.Key_Space: picker.put(picker.items[picker.cursor]?.path); break
-                    default: event.accepted = false
+                    case Qt.Key_Return: case Qt.Key_Enter: picker.put(picker.items[picker.cursor]?.path); break
+                    case Qt.Key_Backspace: picker.query = event.modifiers & Qt.ControlModifier ? picker.query.replace(/\S*\s*$/, "") : picker.query.slice(0, -1); break
+                    default:
+                        if (event.modifiers & Qt.ControlModifier) {
+                            if (event.key === Qt.Key_F) picker.favourite(picker.items[picker.cursor]?.path)
+                            else if (event.key === Qt.Key_R) picker.cursor = Math.floor(Math.random() * picker.items.length)
+                            else if (event.key === Qt.Key_U) picker.query = ""
+                            else event.accepted = false
+                        } else if (event.key === Qt.Key_Space && picker.query === "") picker.put(picker.items[picker.cursor]?.path)
+                        // anything else that writes something is a search
+                        else if (event.text.length && event.text >= " " && event.text !== "\x7f" && picker.query.length < 60) picker.query += event.text
+                        else event.accepted = false
                     }
                 }
 
@@ -379,7 +443,8 @@ Scope {
                 Text {
                     anchors.centerIn: cards
                     visible: picker.items.length === 0 && !lister.running
-                    text: picker.italian ? "Nessuno sfondo qui" : "No wallpapers here"
+                    text: picker.query !== "" ? (Lang.t("Nothing for \u201c")) + picker.query + "\u201d" : Lang.t("No wallpapers here")
+                    textFormat: Text.PlainText
                     color: "white"
                     font.pixelSize: 18 * win.unit
                 }
@@ -405,7 +470,7 @@ Scope {
                         anchors.centerIn: parent
                         spacing: 8 * win.unit
                         Repeater {
-                            model: [["all", picker.italian ? "Tutti" : "All"], ["live", "\uF04B  Live"], ["favourites", "\uF004  " + (picker.italian ? "Preferiti" : "Favourites")]]
+                            model: [["all", Lang.t("All")], ["live", "\uF04B  Live"], ["favourites", "\uF004  " + (Lang.t("Favourites"))]]
                             Rectangle {
                                 required property var modelData
                                 readonly property bool on: picker.filter === modelData[0]
@@ -444,6 +509,59 @@ Scope {
                                     Behavior on scale { NumberAnimation { duration: 250; easing.type: Easing.OutQuint } }
                                 }
                                 MouseArea { id: dot; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: picker.choose(parent.on ? "all" : modelData[0]) }
+                            }
+                        }
+                        // Search: a lens that opens into a field with the first letter
+                        Rectangle {
+                            id: lens
+                            readonly property bool on: picker.query !== "" || pointed.containsMouse
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: 32 * win.unit + stretch.value * 190 * win.unit
+                            height: 32 * win.unit
+                            radius: height / 2
+                            clip: true
+                            color: Qt.rgba(1, 1, 1, on ? 0.12 : 0.06)
+                            border.width: 1.5 * win.unit
+                            border.color: Qt.alpha(Theme.colors.barAccent ?? "white", picker.query !== "" ? 1 : 0)
+                            Behavior on color { ColorAnimation { duration: 200 } }
+                            Behavior on border.color { ColorAnimation { duration: 200 } }
+                            Spring { id: stretch; omega: 17; zeta: 0.78; target: lens.on ? 1 : 0 }
+                            Text {
+                                id: glass
+                                width: 32 * win.unit
+                                height: parent.height
+                                horizontalAlignment: Text.AlignHCenter
+                                verticalAlignment: Text.AlignVCenter
+                                text: "\uF002"
+                                font.family: picker.fontFamily
+                                font.pixelSize: 14 * win.unit
+                                color: Theme.colors.textPrimary ?? "white"
+                                rotation: -90 * (1 - Math.min(1, stretch.value))
+                            }
+                            Text {
+                                id: typed
+                                // the end stays in sight
+                                x: Math.min(glass.width + 2 * win.unit, lens.width - width - 34 * win.unit)
+                                anchors.verticalCenter: parent.verticalCenter
+                                opacity: Math.max(0, stretch.value * 1.5 - 0.5)
+                                text: picker.query !== "" ? picker.query : Lang.t("type to search")
+                                textFormat: Text.PlainText
+                                font.family: picker.fontFamily
+                                font.pixelSize: 13 * win.unit
+                                color: Theme.colors.textPrimary ?? "white"
+                                Rectangle { visible: picker.query !== ""; anchors.left: parent.right; anchors.leftMargin: 2; anchors.verticalCenter: parent.verticalCenter; width: 2 * win.unit; height: 15 * win.unit; radius: 1; color: Theme.colors.barAccent ?? "white" }
+                            }
+                            MouseArea { id: pointed; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.IBeamCursor }
+                            Text {
+                                anchors.right: parent.right
+                                anchors.rightMargin: 11 * win.unit
+                                anchors.verticalCenter: parent.verticalCenter
+                                visible: picker.query !== ""
+                                text: "\uF00D"
+                                font.family: picker.fontFamily
+                                font.pixelSize: 13 * win.unit
+                                color: Theme.colors.textSecondary ?? "white"
+                                MouseArea { anchors.fill: parent; anchors.margins: -8; cursorShape: Qt.PointingHandCursor; onClicked: picker.query = "" }
                             }
                         }
                         Text {

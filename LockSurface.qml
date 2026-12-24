@@ -308,7 +308,7 @@ Item {
 
                 Text {
                     anchors.horizontalCenter: parent.horizontalCenter
-                    text: Qt.formatDateTime(surface.now, "ddd").toUpperCase()
+                    text: Lang.date(surface.now, "ddd").toUpperCase()
                     color: "white"
                     font.family: surface.clockFamily
                     font.weight: Font.Bold
@@ -317,7 +317,7 @@ Item {
                 }
                 Text {
                     anchors.horizontalCenter: parent.horizontalCenter
-                    text: Qt.formatDateTime(surface.now, "d MMM").toUpperCase()
+                    text: Lang.date(surface.now, "d MMM").toUpperCase()
                     color: "white"
                     font.family: surface.clockFamily
                     font.weight: Font.DemiBold
@@ -572,7 +572,7 @@ Item {
         Text {
             id: notice
             anchors.centerIn: parent
-            text: "try again in "
+            text: Lang.t("try again in ")
                   + Math.floor(surface.context.lockoutLeft / 60) + ":"
                   + String(surface.context.lockoutLeft % 60).padStart(2, "0")
             color: surface.textColor

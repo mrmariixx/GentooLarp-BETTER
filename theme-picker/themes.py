@@ -15,6 +15,7 @@ name wins.
     save NAME                   change colours, as JSON on stdin; saves one of the shell's as yours
     rename NAME TITLE | remove NAME     yours only; removed ones go to the trash
     browse [FOLDER] | thumbs FOLDER     for choosing a wallpaper
+    still FILE                          its first frame, as a picture
 
 The wallpaper is drawn by wallpaper.qml, or by yin when that is chosen in Settings. When
 ~/.local/bin/theme-switch exists it switches your themes instead, and when another wallpaper
@@ -601,7 +602,8 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__,formatter_class=argparse.RawDescriptionHelpFormatter)
     actions = {'list':catalog,'apply':apply,'start':start,'pause':lambda: pause(True),'resume':lambda: pause(False),'suggest':suggest,
                'palette':lambda c: {'ok':True,'colors':palette.colours(c)},'create':create,
-               'save':lambda n: save(n,json.load(sys.stdin)),'rename':rename,'remove':remove,'browse':browse,'thumbs':thumbs,'papers':papers,'put':put}
+               'save':lambda n: save(n,json.load(sys.stdin)),'rename':rename,'remove':remove,'browse':browse,'thumbs':thumbs,'papers':papers,'put':put,
+               'still':lambda p: print(still(Path(p)))}
     parser.add_argument('action',choices=list(actions))
     parser.add_argument('args',nargs='*')
     # what follows the action is never an option, whatever a theme or file is called

@@ -20,6 +20,11 @@ notification centre, the screenshot editor and so on, then settles back.
 - **Infinite canvas** by [sarodscommits](https://codeberg.org/sarodscommits/hyprland-infinite-canvas), if you want it: an infinite canvas mode that'll let you freely pan and zoom. I have not commited anything to this project myself, full credits to my wife sarods2d
 - **Bar**: workspaces, clock, system tray with an overflow folder, memory, CPU, temperature, battery and screen brightness, a live audio wave, microphone and notifications
 - **App menu** with search, most used first
+- **Volume**: the level, outputs and inputs, and a slider for every app that plays
+- **Wi-Fi**: the networks around you, strongest nearest to the middle; click one to connect
+- **Performance center**: processor, graphics, memory and temperature, what the shell itself uses, the power profile, and switches for the effects that cost the most
+- **Earlier settings**: finds the Hyprland settings from before the shell and keeps the parts you want
+- **Six languages**: English, Italian, Spanish, French, German and Portuguese
 - **Notifications** with history, action buttons and do not disturb
 - **Calendar** with marked days, notes and reminders (DeepSeek actually made this :O)
 - **Media controls** for MPRIS players and mpd, with cover art and seeking
@@ -187,6 +192,9 @@ card's I2C buses. The dot appears on the bar a few seconds later. It needs
 | Super+I | Media controls |
 | Super+P | Themes |
 | Super+W | Wallpapers |
+| Super+Shift+V | Volume |
+| Super+Shift+W | Wi-Fi |
+| Super+Shift+P | Performance center |
 | Print | Screenshot |
 | Super+L | Lock |
 | Super+G | Game mode |
@@ -212,17 +220,39 @@ On the bar:
 - **Logo**: system info, app menu, settings, power
 - **Clock**: calendar
 - **Glowing dot**: scroll to change the brightness, click for the big readout
-- **Volume wave**: scroll to change the volume, click for media controls; click the speaker to mute
+- **Volume wave**: scroll to change the volume, click for media controls; click the speaker for the volume panel, right-click it to mute
+- **Wi-Fi sign**: the networks
+- **Memory, CPU, temperature**: performance center
 - **Bell**: click for do not disturb, right-click for the notification history
 - **Tray icon**: click to open the app, right-click for its menu
 
 ## Settings
 
-Logo > Settings > Shell has the bar's monitor, number of workspaces, clock
+Logo > Settings > Shell has the language, the bar's monitor, number of workspaces, clock
 format, readings, brightness, battery, scroll step, terminal, browser, file manager, locking and
 turning the screens off when left alone, screenshots folder and logo. They are
 kept in `~/.config/quickshell/config.json`, which you can also edit by hand;
 `ShellConfig.qml` lists every option.
+
+### Languages
+
+The language is chosen on the first page of the setup wizard, and can be changed under Settings > Shell. Without
+a choice the shell speaks the system's language, or English. To add one, copy `i18n/it.json` to `i18n/CODE.json`,
+translate the right-hand side, and add the code to `all` in `Lang.qml`. `tools/lang` says what is missing.
+
+### Earlier settings
+
+The first time, the shell looks for the Hyprland settings you had before it (`hyprland.lua` or `hyprland.conf`,
+in `hypr.before-...` folders too) and asks which parts to keep: screens, keyboard and mouse, shortcuts, look,
+animations, window rules, environment and autostart. What you keep is active at once. Change it later under
+logo > Earlier settings. The old files are only read, and a part that Hyprland reports errors in is left out.
+
+### Performance center
+
+Click the readings on the bar. The switches for blur, animations and the live wallpaper last until you turn
+them back on. **Live wallpaper** off shows the video's first frame instead, without a video player.
+
+### Hyprland
 
 The other pages change Hyprland itself, live. They write their own file next to
 your `hyprland.lua` and never rewrite yours; to load that file at login, the
@@ -256,6 +286,9 @@ also be made, shared and edited by hand. From a terminal:
     ~/.config/quickshell/theme-picker/themes.py apply hills
 
 ### Wallpapers
+
+Super+W shows them all. Type to search: a name, a colour, or a word such as "sea" or "night" in your language.
+Ctrl+F marks a favourite, Ctrl+R jumps to one at random, and Ctrl+U or Esc clears the search.
 
 The shell draws the wallpaper itself, still or video. Videos stop playing behind a fullscreen
 window. Under "Shown by" you can choose something else:

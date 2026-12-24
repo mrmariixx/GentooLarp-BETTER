@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Effects
 
 // Small glowing status glyph for the bar (mic, notifications): a blurred
 // halo in the state colour behind the icon. Left/right clicks are forwarded.
@@ -20,7 +19,7 @@ Item {
     scale: hovered ? 1.18 : 1
     Behavior on scale { NumberAnimation { duration: 220; easing.type: Easing.OutBack; easing.overshoot: 3 } }
 
-    Rectangle {
+    Glow {
         anchors.centerIn: parent
         width: 24
         height: 24
@@ -29,12 +28,7 @@ Item {
         opacity: hover.containsMouse ? 0.6 : 0.4
         Behavior on color { ColorAnimation { duration: 200 } }
         Behavior on opacity { NumberAnimation { duration: 150 } }
-        layer.enabled: true
-        layer.effect: MultiEffect {
-            blurEnabled: true
-            blur: 1.0
-            blurMax: 16
-        }
+        soft: 16
     }
 
     Text {

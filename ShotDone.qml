@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Effects
 
 // Pill the screenshot editor shrinks into once the shot is copied or saved:
 // the picture pops in as a thumbnail and a glowing check draws itself.
@@ -99,7 +98,7 @@ Item {
         width: 22
         height: 22
 
-        Rectangle {
+        Glow {
             id: halo
             anchors.centerIn: parent
             width: 34
@@ -107,12 +106,7 @@ Item {
             radius: 17
             color: done.tint
             opacity: 0
-            layer.enabled: true
-            layer.effect: MultiEffect {
-                blurEnabled: true
-                blur: 1.0
-                blurMax: 24
-            }
+            soft: 24
         }
         // Working: a dot breathing until the file is written
         Rectangle {
@@ -158,9 +152,9 @@ Item {
         anchors.leftMargin: 12
         anchors.verticalCenter: parent.verticalCenter
         anchors.verticalCenterOffset: detail.visible ? -7 : 0
-        text: done.phase === 2 ? (done.kind === "save" ? "Couldn't save" : "Couldn't copy")
-            : done.kind === "save" ? (done.phase === 1 ? "Saved" : "Saving…")
-            : (done.phase === 1 ? "Copied" : "Copying…")
+        text: done.phase === 2 ? (done.kind === "save" ? Lang.t("Couldn't save") : Lang.t("Couldn't copy"))
+            : done.kind === "save" ? (done.phase === 1 ? Lang.t("Saved") : Lang.t("Saving…"))
+            : (done.phase === 1 ? Lang.t("Copied") : Lang.t("Copying…"))
         color: done.textColor
         font.pixelSize: 13
         font.bold: true

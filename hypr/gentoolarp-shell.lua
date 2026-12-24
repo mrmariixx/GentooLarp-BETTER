@@ -30,9 +30,10 @@ local own = section("own")
 
 hl.on("hyprland.start", function()
 	-- first sound, where systemd doesn't start it: the bar looks for it once
-	hl.exec_cmd(q(shell .. "/scripts/audio") .. (own.bar and "" or "; " .. bar .. q(shell .. "/shell.qml")))
-	-- password prompts; turn off if you run another polkit agent
-	if start.polkit ~= false and not own.polkit then hl.exec_cmd("MALLOC_CONF=narenas:1,background_thread:true,dirty_decay_ms:1000,muzzy_decay_ms:0 qs -p " .. q(shell .. "/polkit.qml")) end
+	-- password prompts; turn off if you run another polkit agent. The bar has them, which saves a process
+	local polkit = start.polkit ~= false and not own.polkit
+	hl.exec_cmd(q(shell .. "/scripts/audio") .. (own.bar and "" or "; " .. (polkit and "export GENTOOLARP_POLKIT=1; " or "") .. bar .. q(shell .. "/shell.qml")))
+	if polkit and own.bar then hl.exec_cmd("MALLOC_CONF=narenas:1,background_thread:true,dirty_decay_ms:1000,muzzy_decay_ms:0 qs -p " .. q(shell .. "/polkit.qml")) end
 	-- clipboard history
 	if start.clipboard ~= false and not own.clipboard then
 		hl.exec_cmd("wl-paste --type text --watch cliphist store")
@@ -161,6 +162,9 @@ panel("clipboard", "SUPER + C", "Clipboard history", ipc("clipboard toggle"))
 panel("media", "SUPER + I", "Media controls", ipc("media toggle"))
 panel("themes", "SUPER + P", "Themes", ipc("themes toggle"))
 panel("papers", "SUPER + W", "Wallpapers", ipc("papers toggle"))
+panel("audio", "SUPER + SHIFT + V", "Volume", ipc("audio toggle"))
+panel("network", "SUPER + SHIFT + W", "Wi-Fi", ipc("network toggle"))
+panel("performance", "SUPER + SHIFT + P", "Performance center", ipc("performance toggle"))
 panel("screenshot", "Print", "Screenshot", script("screenshot"))
 panel("lock", "SUPER + L", "Lock", script("lock"))
 panel("gamemode", "SUPER + G", "Game mode", ipc("gamemode toggle"))

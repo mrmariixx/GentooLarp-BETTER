@@ -10,7 +10,6 @@ import Quickshell.Hyprland
 import Quickshell.Io
 import Quickshell.Wayland
 import QtQuick
-import QtMultimedia
 
 ShellRoot {
     id: root
@@ -18,7 +17,31 @@ ShellRoot {
     property bool paused: false          // game mode: stands still
     property int waiting: 0              // screens still loading
     function link(p) { return "file://" + p.split("/").map(encodeURIComponent).join("/") }
-    readonly property bool video: /\.(mp4|mkv|webm|mov|gif)$/i.test(path)
+    readonly property bool moving: /\.(mp4|mkv|webm|mov|gif)$/i.test(path)
+    // Switched off in the performance center: the video's first frame instead, and no player at all
+    readonly property bool frozen: moving && !ShellConfig.liveWallpaper && still !== ""
+    // While that frame is looked for, a video that is playing goes on, but none is started for it
+    readonly property bool video: moving && !frozen && (ShellConfig.liveWallpaper || stillMissing || played)
+    property bool stillMissing: false
+    property bool played: false          // Qt Multimedia is loaded, and stays so until this program ends
+    property string still: ""
+    readonly property bool wantStill: moving && !ShellConfig.liveWallpaper
+    onWantStillChanged: Qt.callLater(findStill)
+    onPathChanged: { still = ""; stillMissing = false; Qt.callLater(findStill) }
+    function findStill() { if (wantStill && still === "") { stills.wanted = path; stills.running = false; stills.running = true } }
+    Process {
+        id: stills
+        property string wanted: ""
+        command: ["python3", Quickshell.shellPath("theme-picker/themes.py"), "still", root.path]
+        stdout: StdioCollector { onStreamFinished: { if (stills.wanted !== root.path) return; root.still = text.trim(); root.stillMissing = root.still === "" } }
+    }
+
+    // Switched off after playing: a fresh one of these takes over, which never loaded the player
+    Timer {
+        interval: 1500
+        running: root.frozen && root.played && root.waiting <= 0 && !Quickshell.env("GENTOOLARP_STILL")     // once, never in turns
+        onTriggered: Quickshell.execDetached(["sh", "-c", 'GENTOOLARP_STILL=1 qs -d -p "$1"; sleep 2; kill -TERM "$2"', "sh", Quickshell.shellPath("wallpaper.qml"), String(Quickshell.processId)])
+    }
 
     function show(p) {
         if (p === path) return
@@ -32,7 +55,7 @@ ShellRoot {
         path: Quickshell.env("HOME") + "/.cache/theme/wallpaper"
         blockLoading: true
         printErrors: false
-        Component.onCompleted: root.show(text().trim())
+        Component.onCompleted: Qt.callLater(() => root.show(text().trim()))      // after the settings are read
     }
     IpcHandler {
         target: "wallpaper"
@@ -64,7 +87,7 @@ ShellRoot {
             Image {
                 anchors.fill: parent
                 visible: !root.video
-                source: root.path && !/\.(mp4|mkv|webm|mov|gif)$/i.test(root.path) ? root.link(root.path) : ""
+                source: root.frozen ? root.link(root.still) : root.path && !root.moving ? root.link(root.path) : ""
                 sourceSize: Qt.size(win.width * win.modelData.devicePixelRatio, win.height * win.modelData.devicePixelRatio)
                 asynchronous: true
                 autoTransform: true         // photos lie on their side otherwise
@@ -72,37 +95,16 @@ ShellRoot {
                 fillMode: Image.PreserveAspectCrop
                 onStatusChanged: if (source != "" && (status === Image.Ready || status === Image.Error)) win.arrived()
             }
-            // Only there for a video: a player that has nothing to do still takes ~40 MB.
+            // Only there for a video: Qt Multimedia and a player that has nothing to do still take ~40 MB.
             Loader {
+                id: movie
                 anchors.fill: parent
                 active: root.video
-                sourceComponent: VideoOutput {
-                    id: out
-                    readonly property bool covered: win.covered
-                    fillMode: VideoOutput.PreserveAspectCrop
-                    Connections {
-                        target: out.videoSink
-                        function onVideoFrameChanged() {
-                            // a picture saved as .gif never gets past 0
-                            if (win.counted !== root.path && (player.position > 0 || player.duration < 200 && out.loaded)) win.arrived()
-                        }
-                    }
-                    MediaPlayer {
-                        id: player
-                        source: root.video ? root.link(root.path) : ""
-                        videoOutput: out
-                        loops: MediaPlayer.Infinite
-                        onErrorOccurred: (e, text) => { console.warn("wallpaper:", text); win.arrived() }
-                        onSourceChanged: out.play()
-                    }
-                    // paused before it began: there is nothing to wait for
-                    readonly property bool loaded: [MediaPlayer.LoadedMedia, MediaPlayer.BufferedMedia, MediaPlayer.EndOfMedia].includes(player.mediaStatus)
-                    readonly property bool settled: covered && loaded && player.source != ""
-                    onSettledChanged: if (settled) win.arrived()
-                    onCoveredChanged: play()
-                    Component.onCompleted: play()
-                    function play() { if (player.source != "") covered ? player.pause() : player.play() }
-                }
+                onActiveChanged: if (active) begin()
+                Component.onCompleted: if (active) begin()
+                onLoaded: root.played = true
+                function begin() { setSource("WallpaperVideo.qml", { source: Qt.binding(() => root.video ? root.link(root.path) : ""), covered: Qt.binding(() => win.covered), counted: Qt.binding(() => win.counted === root.path) }) }
+                Connections { target: movie.item; function onArrived() { win.arrived() } }
             }
         }
     }

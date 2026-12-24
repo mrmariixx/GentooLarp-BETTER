@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Effects
 import Quickshell
 import Quickshell.Widgets
 import Quickshell.Services.SystemTray
@@ -66,7 +65,7 @@ Item {
     }
     function openFolder(x) {
         if (opened && stack.length && stack[0].kind === "folder") close()
-        else start(x, [{ kind: "folder", title: "Tray" }])
+        else start(x, [{ kind: "folder", title: Lang.t("Tray") }])
     }
     function start(x, s) {
         const fresh = !opened || openness.value < 0.3
@@ -411,7 +410,7 @@ Item {
                             horizontalAlignment: Text.AlignHCenter
                             verticalAlignment: Text.AlignVCenter
                             text: pop.apps[pop.cursor] ? pop.tray.nameOf(pop.apps[pop.cursor])
-                                : pop.apps.length + (pop.apps.length === 1 ? " more app" : " more apps")
+                                : pop.apps.length + (pop.apps.length === 1 ? Lang.t(" more app") : Lang.t(" more apps"))
                             textFormat: Text.PlainText
                             elide: Text.ElideRight
                             color: pop.textColor
@@ -442,7 +441,7 @@ Item {
                             height: 34
                             horizontalAlignment: Text.AlignHCenter
                             verticalAlignment: Text.AlignVCenter
-                            text: "Nothing here"
+                            text: Lang.t("Nothing here")
                             color: pop.textFaint
                             font.family: pop.uiFont
                             font.pixelSize: 13
@@ -550,15 +549,14 @@ Item {
                     border.width: 1
                     border.color: mrow.checked ? pop.accent : pop.textFaint
                     Behavior on color { ColorAnimation { duration: 160 } }
-                    Rectangle {
+                    Glow {
                         anchors.fill: parent
                         anchors.margins: -4
                         radius: width / 2
                         color: pop.accent
                         opacity: mrow.checked ? 0.45 : 0
                         z: -1
-                        layer.enabled: true
-                        layer.effect: MultiEffect { blurEnabled: true; blur: 1.0; blurMax: 12 }
+                        soft: 12
                     }
                     Text {
                         anchors.centerIn: parent

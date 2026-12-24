@@ -16,14 +16,15 @@ case $out/ in "$src"/*) echo "$out is this folder itself" >&2; exit 1 ;; esac
 cd "$src"
 
 # every component in qmldir, plus the programs and data next to them
-files="qmldir shell.qml settings.qml setup.qml wallpaper.qml lock.qml polkit.qml SettingsFile.js setup.py clipboard.py sysinfo.py admin.py brightness.py udev/70-gentoolarp-shell-brightness.rules cava.conf
+files="qmldir shell.qml settings.qml setup.qml wallpaper.qml WallpaperVideo.qml lock.qml polkit.qml SettingsFile.js setup.py previous.py clipboard.py sysinfo.py admin.py brightness.py udev/70-gentoolarp-shell-brightness.rules cava.conf
 	gentoo-logo.png exherbo-logo.png exherbo-zebrapig.png install.sh LICENSE scripts/lock scripts/screenshot scripts/tray-park.sh scripts/open scripts/setup-root scripts/session scripts/autologin scripts/getty scripts/audio
-	theme-picker/themes.py theme-picker/player.py theme-picker/terminals.py theme-picker/palette.py hypr/gentoolarp-shell.lua hypr/motion.lua hypr/gamemode.lua hypr/shell-settings-pre.lua
+	theme-picker/themes.py theme-picker/player.py theme-picker/terminals.py theme-picker/palette.py hypr/gentoolarp-shell.lua hypr/motion.lua hypr/gamemode.lua hypr/previous.lua hypr/shell-settings-pre.lua
+	i18n/it.json i18n/es.json i18n/fr.json i18n/de.json i18n/pt.json i18n/scripts.txt
 	shaders/wallfade.frag shaders/wallfade.frag.qsb
 	shaders/lightball.frag shaders/lightball.frag.qsb
 	media/canvas.webm media/devil.png patches/infinite-canvas.patch patches/yin.patch shaders/juice.frag shaders/juice.frag.qsb shaders/wheel.frag shaders/wheel.frag.qsb shaders/bubble.frag shaders/bubble.frag.qsb
 	shaders/setupglow.frag shaders/setupglow.frag.qsb shaders/reward.frag shaders/reward.frag.qsb
-	shaders/glowdot.frag shaders/glowdot.frag.qsb tools/make-release tools/try-setup tools/try-setup.py"
+	shaders/glowdot.frag shaders/glowdot.frag.qsb tools/make-release tools/lang tools/try-setup tools/try-setup.py"
 for f in $(awk '{ print $NF }' qmldir) $files; do
 	mkdir -p "$out/$(dirname "$f")"
 	cp -p "$f" "$out/$f"

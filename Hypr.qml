@@ -22,6 +22,14 @@ QtObject {
             "decoration:blur:enabled 0", "decoration:shadow:enabled 0", "general:gaps_in 0", "general:gaps_out 0",
             "misc:disable_hyprland_logo 1", "misc:disable_splash_rendering 1", "misc:background_color rgb(000000)"].map(k => "keyword " + k).join(" ; ")]
 
+    // looks switched off for good, but not game mode's whole list
+    function effectsCommand(blur, animations) {
+        const off = [["decoration", "blur", blur], ["animations", "", animations]].filter(e => !e[2])
+        return lua
+            ? ["hyprctl", "eval", "hl.config({ " + off.map(e => e[1] ? `${e[0]} = { ${e[1]} = { enabled = false } }` : `${e[0]} = { enabled = false }`).join(", ") + " })"]
+            : ["hyprctl", "--batch", off.map(e => `keyword ${e[0]}:${e[1] ? e[1] + ":" : ""}enabled 0`).join(" ; ")]
+    }
+
     function screens(on) {
         Hyprland.dispatch(lua ? 'hl.dsp.dpms({ action = "' + (on ? "on" : "off") + '" })' : "dpms " + (on ? "on" : "off"))
     }

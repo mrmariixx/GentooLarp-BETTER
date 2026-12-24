@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Effects
 import Quickshell
 import Quickshell.Io
 import Quickshell.Widgets
@@ -70,11 +69,11 @@ Item {
     // App-menu footer: one override per state
     function footerLabel(item) {
         if (!item) return ""
-        if (isPinned(item)) return "Unpin"
-        if (isFolded(item)) return "Show on bar"
-        return inlineItems.includes(item) ? "Move to folder" : "Pin to bar"
+        if (isPinned(item)) return Lang.t("Unpin")
+        if (isFolded(item)) return Lang.t("Show on bar")
+        return inlineItems.includes(item) ? Lang.t("Move to folder") : Lang.t("Pin to bar")
     }
-    function footerGlyph(item) { return footerLabel(item) === "Move to folder" ? "\uF07B" : "\uF08D" }
+    function footerGlyph(item) { return footerLabel(item) === Lang.t("Move to folder") ? "\uF07B" : "\uF08D" }
     function footerAction(item) {
         if (!item) return
         const id = item.id
@@ -288,7 +287,7 @@ Item {
                 }
                 Behavior on scale { NumberAnimation { duration: 220; easing.type: Easing.OutBack; easing.overshoot: 3 } }
 
-                Rectangle {
+                Glow {
                     anchors.centerIn: parent
                     width: 24
                     height: 24
@@ -296,8 +295,7 @@ Item {
                     color: tray.accent
                     opacity: tray.folderOpen ? 0.6 : folderMouse.containsMouse ? 0.45 : 0.25
                     Behavior on opacity { NumberAnimation { duration: 180 } }
-                    layer.enabled: true
-                    layer.effect: MultiEffect { blurEnabled: true; blur: 1.0; blurMax: 16 }
+                    soft: 16
                 }
                 Rectangle {
                     anchors.fill: parent

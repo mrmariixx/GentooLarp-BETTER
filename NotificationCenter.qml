@@ -47,10 +47,10 @@ Item {
 
     function age(time) {
         const minutes = Math.floor((now.getTime() - time) / 60000)
-        if (minutes < 1) return "just now"
+        if (minutes < 1) return Lang.t("just now")
         if (minutes < 60) return minutes + "m"
         if (minutes < 24 * 60) return Math.floor(minutes / 60) + "h"
-        return Qt.formatDateTime(new Date(time), "dd MMM")
+        return Lang.date(new Date(time), "dd MMM")
     }
 
     // Tabs: notification history, or the marked days from the calendar.
@@ -99,12 +99,12 @@ Item {
         spacing: 18
 
         Tab {
-            label: "Notifications"
+            label: Lang.t("Notifications")
             active: center.tab === 0
             onClicked: center.tab = 0
         }
         Tab {
-            label: "Calendar"
+            label: Lang.t("Calendar")
             active: center.tab === 1
             onClicked: center.tab = 1
         }
@@ -162,7 +162,7 @@ Item {
             Text {
                 id: clearLabel
                 anchors.centerIn: parent
-                text: "Clear all"
+                text: Lang.t("Clear all")
                 color: center.textColor
                 font.pixelSize: 11
             }
@@ -204,7 +204,7 @@ Item {
             Text {
                 id: clearMarksLabel
                 anchors.centerIn: parent
-                text: center.clearArmed ? "Unmark all?" : "Unmark all"
+                text: center.clearArmed ? Lang.t("Unmark all?") : Lang.t("Unmark all")
                 color: center.textColor
                 font.pixelSize: 11
                 font.bold: center.clearArmed
@@ -235,7 +235,7 @@ Item {
     Text {
         anchors.horizontalCenter: parent.horizontalCenter
         y: list.y + 22
-        text: center.dnd ? "Do not disturb" : "Nothing new"
+        text: center.dnd ? Lang.t("Do not disturb") : Lang.t("Nothing new")
         color: center.textColor
         font.pixelSize: 12
         opacity: center.tab === 0 && list.count === 0 ? 0.5 : 0
@@ -245,7 +245,7 @@ Item {
     Text {
         anchors.horizontalCenter: parent.horizontalCenter
         y: list.y + 22
-        text: "No marked days"
+        text: Lang.t("No marked days")
         color: center.textColor
         font.pixelSize: 12
         opacity: center.tab === 1 && center.eventCount === 0 ? 0.5 : 0
@@ -512,7 +512,7 @@ Item {
                     Text {
                         anchors.horizontalCenter: parent.horizontalCenter
                         y: 5
-                        text: Qt.formatDateTime(eventRow.day, "MMM").toUpperCase()
+                        text: Lang.date(eventRow.day, "MMM").toUpperCase()
                         color: center.textColor
                         opacity: 0.72
                         font.pixelSize: 8
@@ -542,7 +542,7 @@ Item {
                         spacing: 8
                         Text {
                             width: Math.min(implicitWidth, parent.width - (todayPill.visible ? todayPill.width + 8 : 0))
-                            text: eventRow.note !== "" ? eventRow.note : "Marked day"
+                            text: eventRow.note !== "" ? eventRow.note : Lang.t("Marked day")
                             textFormat: Text.PlainText
                             color: center.textColor
                             opacity: eventRow.note !== "" ? 1 : 0.6
@@ -560,7 +560,7 @@ Item {
                             Text {
                                 id: todayPillLabel
                                 anchors.centerIn: parent
-                                text: "today"
+                                text: Lang.t("today")
                                 color: center.darkText
                                 font.pixelSize: 9
                                 font.bold: true
@@ -569,7 +569,7 @@ Item {
                     }
                     Text {
                         width: parent.width
-                        text: Qt.formatDateTime(eventRow.day, "dddd d MMMM yyyy") + (eventRow.past ? "  ·  past" : "")
+                        text: Lang.date(eventRow.day, "dddd d MMMM yyyy") + (eventRow.past ? Lang.t("  ·  past") : "")
                         color: center.textColor
                         opacity: 0.55
                         font.pixelSize: 10

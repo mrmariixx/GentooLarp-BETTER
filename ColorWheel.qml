@@ -98,7 +98,7 @@ Item {
         }
         Column {
             spacing: 2
-            Text { text: "Brightness"; font.family: cw.ui.font; font.pixelSize: 12; color: cw.ui.dim }
+            Text { text: Lang.t("Brightness"); font.family: cw.ui.font; font.pixelSize: 12; color: cw.ui.dim }
             PercentLine {
                 ui: cw.ui
                 width: Math.min(270, cw.width - 196)

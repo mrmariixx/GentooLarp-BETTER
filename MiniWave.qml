@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Effects
 
 // The small equalizer in the media island and the lock screen's player: five
 // bars from the desktop audio with a soft halo that swells a little with the
@@ -86,19 +85,14 @@ Item {
     implicitWidth: bars * 2.5 + (bars - 1) * 2
     implicitHeight: 14
 
-    Rectangle {
+    Glow {
         anchors.centerIn: parent
         width: wave.implicitWidth + 22
         height: 26
         radius: 13
         color: wave.glow
         opacity: 0.16 + 0.3 * Math.min(1, wave.loudness * 1.6)
-        layer.enabled: true
-        layer.effect: MultiEffect {
-            blurEnabled: true
-            blur: 1.0
-            blurMax: 24
-        }
+        soft: 24
     }
 
     Row {

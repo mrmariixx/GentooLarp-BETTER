@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Effects
 
 // Glowing pill for a reading on the bar (RAM, CPU, temperature).
 Item {
@@ -12,6 +11,7 @@ Item {
     property real glowOpacity: Theme.colors.barGlowOpacity ?? 0.6
     property real bodyOpacity: 1
     property bool fades: true            // off when the colour given already moves smoothly
+    signal clicked()
     property Component filling: null     // drawn on the body, under the text
     readonly property alias shade: body.color
     readonly property alias hovered: hover.hovered
@@ -22,7 +22,7 @@ Item {
     scale: hovered ? 1.1 : 1
     Behavior on scale { NumberAnimation { duration: 220; easing.type: Easing.OutBack; easing.overshoot: 3 } }
 
-    Rectangle {
+    Glow {
         anchors.centerIn: parent
         width: 88
         height: 26
@@ -30,12 +30,7 @@ Item {
         color: pill.glow
         opacity: pill.glowOpacity
         Behavior on color { enabled: pill.fades; ColorAnimation { duration: 500 } }
-        layer.enabled: true
-        layer.effect: MultiEffect {
-            blurEnabled: true
-            blur: 1.0
-            blurMax: 24
-        }
+        soft: 24
     }
     Rectangle {
         anchors.centerIn: parent
@@ -61,5 +56,6 @@ Item {
             font.bold: true
         }
     }
-    HoverHandler { id: hover }
+    HoverHandler { id: hover; cursorShape: Qt.PointingHandCursor }
+    TapHandler { onTapped: pill.clicked() }
 }

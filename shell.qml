@@ -58,7 +58,11 @@ PanelWindow {
     // The surface is always tall enough for the tallest panel: resizing it at the
     // end of the morph makes Hyprland stretch the bar over the old area for a few
     // frames. The reserved strip and the clickable area follow the bar shape.
-    implicitHeight: Math.max(shape.themesHeight, launcher.implicitHeight, clipboard.maxHeight, shot.maxHeight, mediaPanel.implicitHeight, sysInfo.implicitHeight, osd.implicitHeight, calendar.implicitHeight, trayPopup.maxHeight, sysMenu.maxHeight) + 28
+    // Every pixel of it is paid for three times over in memory, so the screenshot editor, by far the
+    // tallest, only adds its height once it is used: the frozen screen hides the change.
+    implicitHeight: Math.max(Math.min(820, (screen ? screen.height : 1080) - 40), trayPopup.maxHeight, shotRoom) + 28
+    property real shotRoom: 0
+    readonly property real shotHeight: Math.round((screen ? screen.height : 1440) * 0.86)
     exclusiveZone: gaming ? 0 : barHeight
     // Game mode: no bar and nothing to draw, until a panel or a notification drops in from the
     // top, over a fullscreen game too. In between there is no surface that could cost frames.
@@ -73,7 +77,7 @@ PanelWindow {
         Quickshell.execDetached(["python3", themeHelper, on ? "pause" : "resume"])
         // off again: the config as it is
         if (whole) Quickshell.execDetached(on ? Hypr.gameModeCommand : ["sh", "-c", "sleep 0.2; hyprctl reload"])
-        if (whole) addLocalNotification("Game mode", on ? "On" : "Off")
+        if (whole) addLocalNotification(Lang.t("Game mode"), on ? Lang.t("On") : Lang.t("Off"))
     }
     FileView {
         id: gameState
@@ -124,6 +128,8 @@ PanelWindow {
     property bool mediaOpen: false
     // "About this System" page (from the logo's dropdown)
     property bool sysinfoOpen: false
+    // "audio", "network", "performance" or "previous" (settings from before the shell) while that one is open
+    property string controlOpen: ""
 
     // Notification state
     property bool centerOpen: false
@@ -141,10 +147,30 @@ PanelWindow {
         return audioLevels.length ? sum / audioLevels.length : 0
     }
 
-    // Which panel the bar morphs into ("themes", "apps", "clips", "notifs", "toast", "volume", "brightness", "media", "sysinfo", "calendar", "shot" or "shotdone"); kept while it closes.
+    // Whatever is behind a fullscreen window needn't be kept up to date (a maximized one leaves the bar in sight)
+    readonly property bool covered: (Hyprland.monitorFor(screen)?.activeWorkspace?.hasFullscreen ?? false) && (ToplevelManager.activeToplevel?.fullscreen ?? false)
+
+    // The panels, each in a slot that builds it when it opens and takes it down a while after it closed.
+    // Out of sight there is nothing behind these names.
+    readonly property var slots: ({ themes: themesSlot, apps: appsSlot, clips: clipsSlot, notifs: notifsSlot, toast: toastSlot,
+        volume: volumeSlot, brightness: brightnessSlot, media: mediaSlot, sysinfo: sysinfoSlot, calendar: calendarSlot,
+        shot: shotSlot, shotdone: shotDoneSlot, audio: audioSlot, network: networkSlot, performance: performanceSlot, previous: previousSlot })
+    readonly property var readings: stats
+    readonly property var carousel: themesSlot.item
+    readonly property var launcher: appsSlot.item
+    readonly property var clipboard: clipsSlot.item
+    readonly property var center: notifsSlot.item
+    readonly property var toast: toastSlot.item
+    readonly property var osd: volumeSlot.item
+    readonly property var sunOsd: brightnessSlot.item
+    readonly property var calendar: calendarSlot.item
+    readonly property var shot: shotSlot.item
+    readonly property var shotDone: shotDoneSlot.item
+
+    // Which panel the bar morphs into (a name from `slots`); kept while it closes.
     property string panel: "themes"
     // Panels that take the keyboard and close on an outside click; the toast and the volume and brightness readouts do neither.
-    readonly property bool modalOpen: switcherOpen || launcherOpen || clipboardOpen || centerOpen || mediaOpen || sysinfoOpen || shotOpen || calendarOpen
+    readonly property bool modalOpen: switcherOpen || launcherOpen || clipboardOpen || centerOpen || mediaOpen || sysinfoOpen || shotOpen || calendarOpen || controlOpen !== ""
     readonly property bool panelOpen: modalOpen || toastOpen || osdOpen || shotDoneOpen
     // 0 = status bar, 1 = panel; overshoots a little on the way out.
     readonly property real morph: Math.max(0, morphSpring.value)
@@ -163,21 +189,11 @@ PanelWindow {
         sysMenu.close()
         if (name === "shot" || name === "shotdone") shotParked = false
         else if (shotOpen) shotParked = true
+        const built = slots[name].wake()
         panel = name
         // Opening from the bar starts at the panel's size; switching panels glides.
         if (fresh) {
-            themesMix.snap()
-            appsMix.snap()
-            clipsMix.snap()
-            notifsMix.snap()
-            toastMix.snap()
-            volumeMix.snap()
-            brightnessMix.snap()
-            mediaMix.snap()
-            sysinfoMix.snap()
-            calendarMix.snap()
-            shotMix.snap()
-            shotDoneMix.snap()
+            for (const key in slots) slots[key].snap()
             widthSpring.snap()
             heightSpring.snap()
         }
@@ -192,12 +208,8 @@ PanelWindow {
         calendarOpen = name === "calendar"
         shotOpen = name === "shot"
         shotDoneOpen = name === "shotdone"
-        if (launcherOpen) launcher.reset()
-        else if (clipboardOpen) clipboard.reset()
-        else if (shotOpen) shot.reset()
-        else if (mediaOpen) mediaPanel.reset()
-        else if (sysinfoOpen) sysInfo.reset()
-        else if (calendarOpen) calendar.reset()
+        controlOpen = ["audio", "network", "performance", "previous"].includes(name) ? name : ""
+        if (modalOpen && built.reset) built.reset()
         else shape.forceActiveFocus()
     }
     function closePanel() {
@@ -213,9 +225,18 @@ PanelWindow {
         calendarOpen = false
         shotOpen = false
         shotDoneOpen = false
+        controlOpen = ""
+    }
+    function toggleControl(name) {
+        if (themeBusy) return
+        if (controlOpen === name) controlOpen = ""
+        else showPanel(name)
     }
 
-    Component.onCompleted: Hypr.lua     // wakes it, so it knows the dialect before the first click
+    Component.onCompleted: {
+        Hypr.lua     // wakes it, so it knows the dialect before the first click
+        applyEffects()
+    }
 
     // The wallpaper, unless another program takes care of it
     Process {
@@ -242,6 +263,40 @@ PanelWindow {
     Process {
         id: wizard
         command: ["sh", "-c", '[ -e "${XDG_STATE_HOME:-$HOME/.local/state}/gentoolarp-shell/first-run" ] && exec qs -n -d -p "$1"', "sh", Quickshell.shellPath("setup.qml")]
+    }
+
+    // Settings from before the shell are asked about once: previous.json is there from then on. The
+    // first login after installing belongs to the setup wizard; it is the next one's turn then.
+    FileView {
+        id: asked
+        path: (Quickshell.env("XDG_STATE_HOME") || Quickshell.env("HOME") + "/.local/state") + "/gentoolarp-shell/previous.json"
+        printErrors: false
+        onLoadFailed: askSoon.start()
+    }
+    Timer { id: askSoon; interval: 5000; onTriggered: earlier.running = true }
+    Process {
+        id: earlier
+        command: ["sh", "-c", '[ -e "$(dirname "$2")/first-run" ] || exec python3 "$1" scan', "sh", Quickshell.shellPath("previous.py"), asked.path]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                try {
+                    const found = JSON.parse(text)
+                    if (!found.asked && (found.sources.length || Object.keys(found.apps).length) && !bar.modalOpen && !bar.gaming) bar.showPanel("previous")
+                } catch (e) {}      // the wizard's turn: nothing was said
+            }
+        }
+    }
+
+    // Blur and animations switched off in the performance center stay off over a reload of Hyprland's config
+    function applyEffects() {
+        if (!gaming && !(ShellConfig.blur && ShellConfig.animations)) Quickshell.execDetached(Hypr.effectsCommand(ShellConfig.blur, ShellConfig.animations))
+    }
+    readonly property string effects: ShellConfig.blur + " " + ShellConfig.animations
+    onEffectsChanged: if (!gaming) { if (ShellConfig.blur && ShellConfig.animations) Quickshell.execDetached(["hyprctl", "reload"]); else effectsSoon.restart() }
+    Timer { id: effectsSoon; interval: 50; onTriggered: if (ShellConfig.blur || ShellConfig.animations) Quickshell.execDetached(["hyprctl", "reload"]); else bar.applyEffects() }
+    Connections {
+        target: Hyprland
+        function onRawEvent(event) { if (event.name === "configreloaded") bar.applyEffects() }
     }
 
     // Left alone: lock, and turn the screens off until something moves. A playing video holds both off.
@@ -437,10 +492,10 @@ PanelWindow {
         // Do not disturb only silences the popup; an open panel is never interrupted.
         if (dnd || modalOpen) return
         // the same one with new text changes in place
-        toast.show(e.summary, e.body, e.critical, toastOpen && morph > 0.5 && toastId !== e.nid)
+        toastSlot.wake().show(e.summary, e.body, e.critical, toastOpen && morph > 0.5 && toastId !== e.nid)
         toastId = e.nid
         showPanel("toast")
-        if (!toast.hovered) toastTimer.restart()
+        if (!toast?.hovered) toastTimer.restart()
     }
     // An app replacing its own notification gets no new one: the one that is here changes, one
     // property at a time.
@@ -462,7 +517,7 @@ PanelWindow {
             const entry = notifications.get(0)
             // a progress bar counting up announces itself once, and doesn't hold its toast open
             if (n.hints.value === undefined) popToast(entry)
-            else if (toastOpen && toastId === n.id) toast.show(entry.summary, entry.body, entry.critical, false)
+            else if (toastOpen && toastId === n.id) toast?.show(entry.summary, entry.body, entry.critical, false)
         }
     }
     // A notice from the calendar (a marked day has arrived): it goes into the
@@ -476,9 +531,9 @@ PanelWindow {
         popToast(notifications.get(0))
     }
     function calendarEventDue(key, label) {
-        const when = Qt.formatDate(calendarStore.dateFor(key), "ddd d MMM")
+        const when = Lang.date(calendarStore.dateFor(key), "ddd d MMM")
         const text = label && label.trim() !== "" ? label.trim() : ""
-        addLocalNotification("Calendar: " + when, text)
+        addLocalNotification(Lang.t("Calendar: ") + when, text)
     }
 
     function forgetNotification(id) {
@@ -548,15 +603,15 @@ PanelWindow {
         interval: 1600
         // Stays while the pointer is on it, for scrolling there
         onTriggered: {
-            if (osd.hovered || sunOsd.hovered) restart()
+            if (osd?.hovered || sunOsd?.hovered) restart()
             else bar.osdOpen = false
         }
     }
     Timer {
         id: toastTimer
         interval: bar.toastTimeout
-        running: bar.toastOpen && !toast.hovered
-        onTriggered: if (!toast.hovered) bar.toastOpen = false
+        running: bar.toastOpen && !(bar.toast?.hovered ?? false)
+        onTriggered: if (!bar.toast?.hovered) bar.toastOpen = false
     }
     // Clear all: cards leave one by one, top first.
     Timer {
@@ -583,19 +638,20 @@ PanelWindow {
     // A fresh screenshot (from scripts/screenshot) opens in the editor.
     function openShot(path) {
         if (themeBusy) return false
-        if (!shot.load(path)) return false
+        shotRoom = shotHeight
+        if (!shotSlot.wake().load(path)) return false
         showPanel("shot")
         return true
     }
     // After copy or save the editor glides into the confirmation pill.
     function shotExporting(kind) {
-        shotDone.start(kind)
+        shotDoneSlot.wake().start(kind)
         showPanel("shotdone")
         shotDoneTimer.stop()
     }
     function shotExported(ok, path) {
-        if (path.startsWith(shot.cacheDir + "/")) shotCopyFile = path
-        shotDone.finish(ok, path)
+        if (shot && path.startsWith(shot.cacheDir + "/")) shotCopyFile = path
+        shotDoneSlot.wake().finish(ok, path)
         if (!shotDoneOpen) showPanel("shotdone")
         shotDoneTimer.interval = ok ? 1700 : 3000
         shotDoneTimer.restart()
@@ -606,13 +662,13 @@ PanelWindow {
     }
     // A shot that couldn't be written goes back to the editor, marks and all.
     function closeShotDone() {
-        if (shotDoneOpen && shotDone.phase === 2) showPanel("shot")
+        if (shotDoneOpen && shotDone?.phase === 2) showPanel("shot")
         else shotDoneOpen = false
     }
     // Nothing is left in the cache: the shot goes once the editor is closed for good
     // (not while it waits behind another panel), a copied PNG once the pill has shown it.
     readonly property bool shotInUse: shotOpen || shotParked || shotDoneOpen
-    onShotInUseChanged: if (!shotInUse) Qt.callLater(() => { if (!bar.shotInUse) shot.discard() })
+    onShotInUseChanged: if (!shotInUse) Qt.callLater(() => { if (!bar.shotInUse) shot?.discard() })
     property string shotCopyFile: ""
     onShotDoneOpenChanged: if (!shotDoneOpen && shotCopyFile !== "") {
         Quickshell.execDetached(["rm", "-f", shotCopyFile])
@@ -741,6 +797,11 @@ PanelWindow {
         id: papers
         fontFamily: bar.fontFamily
     }
+    // The password prompt, when Hyprland's part of the shell asks for it: a process of its own took 30 MB more
+    LazyLoader {
+        active: Quickshell.env("GENTOOLARP_POLKIT") === "1"
+        PolkitPrompt {}
+    }
     RegionSelect {
         id: freeze
         hold: morphSpring.driver.running || widthSpring.driver.running || heightSpring.driver.running
@@ -762,6 +823,8 @@ PanelWindow {
         function next(): void { papers.step(1) }
         function prev(): void { papers.step(-1) }
         function filter(name: string): void { papers.choose(name) }
+        function search(text: string): void { papers.query = text }
+        function found(): string { return papers.items.map(p => p.name).join("\n") }
         function apply(): void { papers.put(papers.items[papers.cursor]?.path) }
     }
     // For admin.py
@@ -777,7 +840,7 @@ PanelWindow {
         function up(): void { screens.nudge(1); if (screens.available) bar.showReadout("brightness") }
         function down(): void { screens.nudge(-1); if (screens.available) bar.showReadout("brightness") }
         function set(percent: int): void { screens.set(percent); if (screens.available) bar.showReadout("brightness") }
-        function get(): string { return screens.available ? String(screens.level) : screens.blocked ? "no access" : "none" }
+        function get(): string { return screens.available ? String(screens.level) : screens.blocked ? Lang.t("no access") : "none" }
     }
     IpcHandler {
         target: "launcher"
@@ -788,7 +851,7 @@ PanelWindow {
         target: "clipboard"
         function toggle(): void { bar.toggleClipboard() }
         function close(): void { bar.clipboardOpen = false }
-        function clear(): void { clipboard.clearAll() }
+        function clear(): void { clipsSlot.wake().clearAll() }
     }
     IpcHandler {
         target: "screenshot"
@@ -808,6 +871,27 @@ PanelWindow {
         function playPause(): void { mediaState.toggle() }
         function next(): void { mediaState.next() }
         function prev(): void { mediaState.prev() }
+    }
+    IpcHandler {
+        target: "audio"
+        function toggle(): void { bar.toggleControl("audio") }
+        function close(): void { if (bar.controlOpen === "audio") bar.controlOpen = "" }
+    }
+    IpcHandler {
+        target: "network"
+        function toggle(): void { bar.toggleControl("network") }
+        function close(): void { if (bar.controlOpen === "network") bar.controlOpen = "" }
+    }
+    IpcHandler {
+        target: "performance"
+        function toggle(): void { bar.toggleControl("performance") }
+        function close(): void { if (bar.controlOpen === "performance") bar.controlOpen = "" }
+    }
+    // Settings from before the shell: keep them or not
+    IpcHandler {
+        target: "previous"
+        function toggle(): void { bar.toggleControl("previous") }
+        function close(): void { if (bar.controlOpen === "previous") bar.controlOpen = "" }
     }
     IpcHandler {
         target: "sysinfo"
@@ -870,7 +954,7 @@ PanelWindow {
         function list(): string { return bar.notificationsJson() }
         // Open the panel on its Calendar tab.
         function calendar(): void { bar.openCalendarEvents() }
-        function tab(index: int): void { center.showTab(index) }
+        function tab(index: int): void { notifsSlot.wake().showTab(index) }
     }
 
     // A grab that starts in the same moment the bar takes the keyboard is cleared
@@ -906,10 +990,12 @@ PanelWindow {
 
     Timer {
         interval: 1000
-        running: true
+        running: !bar.covered
         repeat: true
+        triggeredOnStart: true
         onTriggered: {
-            colonVisible = !colonVisible
+            if (!ShellConfig.lite) colonVisible = !colonVisible
+            else if (!colonVisible) colonVisible = true
             const d = new Date()
             // Nothing shows seconds: whatever hangs on the time is worked out once a minute
             if (d.getMinutes() === currentTime.getMinutes() && Math.abs(d - currentTime) < 60000 && currentDay !== "") return
@@ -924,7 +1010,8 @@ PanelWindow {
 
     SystemStats {
         id: stats
-        active: ShellConfig.stats && !bar.gaming
+        active: ShellConfig.stats && !bar.gaming && !bar.covered || bar.controlOpen === "performance"
+        interval: bar.controlOpen === "performance" ? 1000 : 2000
     }
 
     // Desktop audio levels for the volume wave
@@ -933,7 +1020,7 @@ PanelWindow {
         command: ["cava", "-p", Quickshell.shellPath("cava.conf")]
         running: wanted
         // in game mode only while something shows it
-        readonly property bool wanted: !bar.gaming || bar.mediaOpen || bar.osdOpen && bar.panel === "volume"
+        readonly property bool wanted: !bar.gaming && !bar.covered && !ShellConfig.lite || bar.mediaOpen || bar.controlOpen === "audio" || bar.osdOpen && bar.panel === "volume"
         onWantedChanged: { running = wanted; if (!wanted) bar.audioLevels = [] }
         stdout: SplitParser {
             property string last: ""
@@ -1069,6 +1156,14 @@ PanelWindow {
             logo.popOnReturn = true
             bar.showPanel("apps")
         }
+        onPerformance: {
+            logo.popOnReturn = true
+            bar.showPanel("performance")
+        }
+        onPrevious: {
+            logo.popOnReturn = true
+            bar.showPanel("previous")
+        }
     }
 
     // Bar shape: full-width strip that morphs into a centred panel (theme switcher,
@@ -1078,9 +1173,6 @@ PanelWindow {
         color: "transparent"
         radius: 22 + 10 * Math.min(1, bar.morph)
 
-        readonly property real themesWidth: Math.min(bar.width - 96, carousel.implicitWidth + 68)
-        readonly property real themesHeight: carousel.implicitHeight + 56
-        readonly property real appsWidth: Math.min(bar.width - 96, launcher.implicitWidth)
         readonly property real panelWidth: widthSpring.value
         readonly property real panelHeight: heightSpring.value
         // Panel contents fade in over the second half of the morph.
@@ -1088,47 +1180,46 @@ PanelWindow {
 
         Spring {
             id: widthSpring
-            target: bar.panel === "apps" ? shape.appsWidth
-                  : bar.panel === "clips" ? clipboard.implicitWidth
-                  : bar.panel === "notifs" ? center.implicitWidth
-                  : bar.panel === "toast" ? toast.implicitWidth
-                  : bar.panel === "volume" ? osd.implicitWidth
-                  : bar.panel === "brightness" ? sunOsd.implicitWidth
-                  : bar.panel === "media" ? mediaPanel.implicitWidth
-                  : bar.panel === "sysinfo" ? sysInfo.implicitWidth
-                  : bar.panel === "calendar" ? calendar.implicitWidth
-                  : bar.panel === "shot" ? shot.implicitWidth
-                  : bar.panel === "shotdone" ? shotDone.implicitWidth : shape.themesWidth
+            target: bar.slots[bar.panel].wide
             omega: 17
         }
         Spring {
             id: heightSpring
-            target: bar.panel === "apps" ? launcher.implicitHeight
-                  : bar.panel === "clips" ? clipboard.implicitHeight
-                  : bar.panel === "notifs" ? center.implicitHeight
-                  : bar.panel === "toast" ? toast.implicitHeight
-                  : bar.panel === "volume" ? osd.implicitHeight
-                  : bar.panel === "brightness" ? sunOsd.implicitHeight
-                  : bar.panel === "media" ? mediaPanel.implicitHeight
-                  : bar.panel === "sysinfo" ? sysInfo.implicitHeight
-                  : bar.panel === "calendar" ? calendar.implicitHeight
-                  : bar.panel === "shot" ? shot.implicitHeight
-                  : bar.panel === "shotdone" ? shotDone.implicitHeight : shape.themesHeight
+            target: bar.slots[bar.panel].tall
             omega: 17
         }
-        // How visible each panel's contents are; they crossfade when switching.
-        Spring { id: themesMix; target: bar.panel === "themes" ? 1 : 0; omega: 20; zeta: 1 }
-        Spring { id: appsMix; target: bar.panel === "apps" ? 1 : 0; omega: 20; zeta: 1 }
-        Spring { id: clipsMix; target: bar.panel === "clips" ? 1 : 0; omega: 20; zeta: 1 }
-        Spring { id: notifsMix; target: bar.panel === "notifs" ? 1 : 0; omega: 20; zeta: 1 }
-        Spring { id: toastMix; target: bar.panel === "toast" ? 1 : 0; omega: 20; zeta: 1 }
-        Spring { id: volumeMix; target: bar.panel === "volume" ? 1 : 0; omega: 20; zeta: 1 }
-        Spring { id: brightnessMix; target: bar.panel === "brightness" ? 1 : 0; omega: 20; zeta: 1 }
-        Spring { id: mediaMix; target: bar.panel === "media" ? 1 : 0; omega: 20; zeta: 1 }
-        Spring { id: sysinfoMix; target: bar.panel === "sysinfo" ? 1 : 0; omega: 20; zeta: 1 }
-        Spring { id: calendarMix; target: bar.panel === "calendar" ? 1 : 0; omega: 20; zeta: 1 }
-        Spring { id: shotMix; target: bar.panel === "shot" ? 1 : 0; omega: 20; zeta: 1 }
-        Spring { id: shotDoneMix; target: bar.panel === "shotdone" ? 1 : 0; omega: 20; zeta: 1 }
+
+        component PanelSlot: Loader {
+            id: slot
+            property bool chosen: false     // the panel the bar is, or was last
+            property bool busy: false       // needed out of sight too
+            property bool swells: false     // grows a little along with the bar
+            // the size the bar takes for it
+            property real wide: item ? item.implicitWidth : 300
+            property real tall: item ? item.implicitHeight : 100
+            readonly property real mix: Math.max(0, fade.value)     // they crossfade when switching
+            readonly property bool needed: busy || bar.panelShown && (chosen || mix > 0.001)
+
+            active: false
+            anchors.horizontalCenter: parent.horizontalCenter
+            transformOrigin: Item.Top
+            scale: swells ? 0.9 + 0.1 * bar.morph : 1
+            opacity: shape.contentShown * mix
+            visible: bar.morph > 0.001 && mix > 0.001
+
+            function wake() {
+                active = true
+                if (!needed) linger.restart()
+                return item
+            }
+            function snap() { fade.snap() }
+            onNeededChanged: if (needed) linger.stop(); else linger.restart()
+            Spring { id: fade; target: slot.chosen ? 1 : 0; omega: 20; zeta: 1 }
+            // opened again soon after, it is still there
+            Timer { id: linger; interval: 15000; onTriggered: if (!slot.needed) { slot.active = false; sweep.restart() } }
+        }
+        // what a panel leaves behind goes at once, not at some later time
+        Timer { id: sweep; interval: 1000; onTriggered: gc() }
 
         // without a bar to grow out of, panels drop in from above
         width: bar.gaming ? panelWidth : bar.width + (panelWidth - bar.width) * bar.morph
@@ -1164,6 +1255,15 @@ PanelWindow {
             radius: shape.radius
             Behavior on color { ColorAnimation { duration: 380; easing.type: Easing.OutCubic } }
         }
+        // The control panels have small text: darker glass, whatever the wallpaper behind it
+        Rectangle {
+            anchors.fill: parent
+            color: Qt.darker(SettingsUi.bgTint, 1.6)
+            opacity: 0.5 * Math.min(1, bar.morph) * controlShade.value
+            visible: opacity > 0
+            radius: shape.radius
+            Spring { id: controlShade; omega: 14; target: ["audio", "network", "performance", "previous"].includes(bar.panel) ? 1 : 0 }
+        }
 
         MouseArea {
             property real travel: 0
@@ -1177,211 +1277,268 @@ PanelWindow {
             }
         }
 
-        ThemeCarousel {
-            id: carousel
-            width: shape.themesWidth
-            height: shape.themesHeight
-            anchors.horizontalCenter: parent.horizontalCenter
-            transformOrigin: Item.Top
-            scale: 0.9 + 0.1 * bar.morph
-            opacity: shape.contentShown * themesMix.value
-            visible: bar.morph > 0.001 && themesMix.value > 0.001
-            enabled: bar.switcherOpen
-            reveal: bar.morph
-            themes: bar.themeList
-            current: bar.currentTheme
-            busy: bar.themeBusy
-            failed: bar.themeFailed
-            position: rollSpring.value
-            onPicked: step => step === 0 ? bar.applyTheme() : bar.moveTheme(step)
-        }
-
-        AppLauncher {
-            id: launcher
-            maxWidth: bar.screen ? bar.screen.width - 120 : Infinity     // appsWidth, before the bar has its size
-            width: shape.appsWidth
-            height: implicitHeight
-            anchors.horizontalCenter: parent.horizontalCenter
-            transformOrigin: Item.Top
-            scale: 0.9 + 0.1 * bar.morph
-            opacity: shape.contentShown * appsMix.value
-            visible: bar.morph > 0.001 && appsMix.value > 0.001
-            enabled: bar.launcherOpen
-            reveal: bar.morph
-            fontFamily: bar.fontFamily
-            onDismissed: bar.launcherOpen = false
-        }
-
-        ClipboardHistory {
-            id: clipboard
-            width: implicitWidth
-            height: shape.height
-            anchors.horizontalCenter: parent.horizontalCenter
-            opacity: shape.contentShown * clipsMix.value
-            visible: bar.morph > 0.001 && clipsMix.value > 0.001
-            enabled: bar.clipboardOpen
-            reveal: bar.morph
-            fontFamily: bar.fontFamily
-            onDismissed: bar.clipboardOpen = false
-        }
-
-        NotificationCenter {
-            id: center
-            width: implicitWidth
-            height: shape.height
-            anchors.horizontalCenter: parent.horizontalCenter
-            opacity: shape.contentShown * notifsMix.value
-            visible: bar.morph > 0.001 && notifsMix.value > 0.001
-            enabled: bar.centerOpen
-            reveal: bar.morph
-            fontFamily: bar.fontFamily
-            history: notifications
-            now: bar.currentTime
-            dnd: bar.dnd
-            store: calendarStore
-            onDndToggled: bar.setDnd(!bar.dnd)
-            onCleared: bar.clearNotifications()
-            onDismissed: nid => bar.dismissNotification(nid)
-            onActivated: nid => bar.activateNotification(nid)
-            onInvoked: (nid, identifier) => bar.invokeNotification(nid, identifier)
-            onEventActivated: key => bar.openCalendarAt(key)
-            onMarksCleared: calendarStore.clear()
-        }
-
-        NotificationToast {
-            id: toast
-            width: shape.width
-            height: shape.height
-            opacity: shape.contentShown * toastMix.value
-            visible: bar.morph > 0.001 && toastMix.value > 0.001
-            enabled: bar.toastOpen
-            fontFamily: bar.fontFamily
-            onOpened: { bar.showPanel("notifs"); center.showTab(0) }
-            onClosed: bar.toastOpen = false
-        }
-
-        VolumeOsd {
-            id: osd
-            anchors.horizontalCenter: parent.horizontalCenter
-            width: implicitWidth
-            height: implicitHeight
-            transformOrigin: Item.Top
-            scale: 0.9 + 0.1 * bar.morph
-            opacity: shape.contentShown * volumeMix.value
-            visible: bar.morph > 0.001 && volumeMix.value > 0.001
-            enabled: bar.osdOpen && bar.panel === "volume"
-            fontFamily: bar.fontFamily
-            volume: bar.volume
-            muted: bar.volumeMuted
-            loudness: bar.loudness
-            levels: bar.audioLevels
-            onScrolled: steps => bar.nudgeVolume(steps)
-            onClicked: bar.toggleMute()
-        }
-
-        BrightnessOsd {
-            id: sunOsd
-            anchors.horizontalCenter: parent.horizontalCenter
-            width: implicitWidth
-            height: implicitHeight
-            transformOrigin: Item.Top
-            scale: 0.9 + 0.1 * bar.morph
-            opacity: shape.contentShown * brightnessMix.value
-            visible: bar.morph > 0.001 && brightnessMix.value > 0.001
-            enabled: bar.osdOpen && bar.panel === "brightness"
-            fontFamily: bar.fontFamily
-            value: screens.level
-            onScrolled: steps => {
-                screens.nudge(steps)
-                bar.showReadout("brightness")
+        PanelSlot {
+            id: themesSlot
+            chosen: bar.panel === "themes"
+            swells: true
+            wide: Math.min(bar.width - 96, (item?.implicitWidth ?? 600) + 68)
+            tall: (item?.implicitHeight ?? 300) + 56
+            sourceComponent: ThemeCarousel {
+                width: themesSlot.wide
+                height: themesSlot.tall
+                enabled: bar.switcherOpen
+                reveal: bar.morph
+                themes: bar.themeList
+                current: bar.currentTheme
+                busy: bar.themeBusy
+                failed: bar.themeFailed
+                position: rollSpring.value
+                onPicked: step => step === 0 ? bar.applyTheme() : bar.moveTheme(step)
             }
-            onClicked: bar.osdOpen = false
         }
 
-        MediaPanel {
-            id: mediaPanel
+        PanelSlot {
+            id: appsSlot
+            chosen: bar.panel === "apps"
+            swells: true
+            wide: Math.min(bar.width - 96, item?.implicitWidth ?? 600)
+            sourceComponent: AppLauncher {
+                maxWidth: bar.screen ? bar.screen.width - 120 : Infinity     // before the bar has its size
+                width: appsSlot.wide
+                height: implicitHeight
+                enabled: bar.launcherOpen
+                reveal: bar.morph
+                fontFamily: bar.fontFamily
+                onDismissed: bar.launcherOpen = false
+            }
+        }
+
+        PanelSlot {
+            id: clipsSlot
+            chosen: bar.panel === "clips"
+            sourceComponent: ClipboardHistory {
+                width: implicitWidth
+                height: shape.height
+                enabled: bar.clipboardOpen
+                reveal: bar.morph
+                fontFamily: bar.fontFamily
+                onDismissed: bar.clipboardOpen = false
+            }
+        }
+
+        PanelSlot {
+            id: notifsSlot
+            chosen: bar.panel === "notifs"
+            sourceComponent: NotificationCenter {
+                width: implicitWidth
+                height: shape.height
+                enabled: bar.centerOpen
+                reveal: bar.morph
+                fontFamily: bar.fontFamily
+                history: notifications
+                now: bar.currentTime
+                dnd: bar.dnd
+                store: calendarStore
+                onDndToggled: bar.setDnd(!bar.dnd)
+                onCleared: bar.clearNotifications()
+                onDismissed: nid => bar.dismissNotification(nid)
+                onActivated: nid => bar.activateNotification(nid)
+                onInvoked: (nid, identifier) => bar.invokeNotification(nid, identifier)
+                onEventActivated: key => bar.openCalendarAt(key)
+                onMarksCleared: calendarStore.clear()
+            }
+        }
+
+        PanelSlot {
+            id: toastSlot
+            chosen: bar.panel === "toast"
+            sourceComponent: NotificationToast {
+                width: shape.width
+                height: shape.height
+                enabled: bar.toastOpen
+                fontFamily: bar.fontFamily
+                onOpened: { bar.showPanel("notifs"); bar.center.showTab(0) }
+                onClosed: bar.toastOpen = false
+            }
+        }
+
+        PanelSlot {
+            id: volumeSlot
+            chosen: bar.panel === "volume"
+            swells: true
+            sourceComponent: VolumeOsd {
+                width: implicitWidth
+                height: implicitHeight
+                enabled: bar.osdOpen && bar.panel === "volume"
+                fontFamily: bar.fontFamily
+                volume: bar.volume
+                muted: bar.volumeMuted
+                loudness: bar.loudness
+                levels: bar.audioLevels
+                onScrolled: steps => bar.nudgeVolume(steps)
+                onClicked: bar.toggleMute()
+            }
+        }
+
+        PanelSlot {
+            id: brightnessSlot
+            chosen: bar.panel === "brightness"
+            swells: true
+            sourceComponent: BrightnessOsd {
+                width: implicitWidth
+                height: implicitHeight
+                enabled: bar.osdOpen && bar.panel === "brightness"
+                fontFamily: bar.fontFamily
+                value: screens.level
+                onScrolled: steps => {
+                    screens.nudge(steps)
+                    bar.showReadout("brightness")
+                }
+                onClicked: bar.osdOpen = false
+            }
+        }
+
+        PanelSlot {
+            id: mediaSlot
+            chosen: bar.panel === "media"
             // Keep the progress wash and glows inside the moving glass outline.
             anchors.fill: parent
-            radius: shape.radius
-            opacity: shape.contentShown * mediaMix.value
-            visible: bar.morph > 0.001 && mediaMix.value > 0.001
-            enabled: bar.mediaOpen
-            reveal: bar.morph
-            fontFamily: bar.fontFamily
-            media: mediaState
-            levels: bar.audioLevels
-            volume: bar.volume
-            muted: bar.volumeMuted
-            onScrolled: steps => bar.nudgeVolume(steps)
-            onDismissed: bar.mediaOpen = false
+            sourceComponent: MediaPanel {
+                radius: shape.radius
+                enabled: bar.mediaOpen
+                reveal: bar.morph
+                fontFamily: bar.fontFamily
+                media: mediaState
+                levels: bar.audioLevels
+                volume: bar.volume
+                muted: bar.volumeMuted
+                onScrolled: steps => bar.nudgeVolume(steps)
+                onDismissed: bar.mediaOpen = false
+            }
         }
 
-        SystemInfo {
-            id: sysInfo
-            anchors.horizontalCenter: parent.horizontalCenter
-            width: implicitWidth
-            height: implicitHeight
-            transformOrigin: Item.Top
-            scale: 0.9 + 0.1 * bar.morph
-            opacity: shape.contentShown * sysinfoMix.value
-            visible: bar.morph > 0.001 && sysinfoMix.value > 0.001
-            enabled: bar.sysinfoOpen
-            reveal: shape.contentShown
-            maxHeight: (bar.screen ? bar.screen.height : 1080) - 16
-            fontFamily: bar.fontFamily
-            onDismissed: bar.sysinfoOpen = false
+        PanelSlot {
+            id: sysinfoSlot
+            chosen: bar.panel === "sysinfo"
+            swells: true
+            sourceComponent: SystemInfo {
+                width: implicitWidth
+                height: implicitHeight
+                enabled: bar.sysinfoOpen
+                reveal: shape.contentShown
+                maxHeight: (bar.screen ? bar.screen.height : 1080) - 16
+                fontFamily: bar.fontFamily
+                onDismissed: bar.sysinfoOpen = false
+            }
         }
 
-        Calendar {
-            id: calendar
-            anchors.horizontalCenter: parent.horizontalCenter
-            width: implicitWidth
-            height: implicitHeight
-            transformOrigin: Item.Top
-            scale: 0.9 + 0.1 * bar.morph
-            opacity: shape.contentShown * calendarMix.value
-            visible: bar.morph > 0.001 && calendarMix.value > 0.001
-            enabled: bar.calendarOpen
-            reveal: bar.morph
-            fontFamily: bar.fontFamily
-            now: bar.currentTime
-            store: calendarStore
-            onDismissed: bar.calendarOpen = false
+        PanelSlot {
+            id: calendarSlot
+            chosen: bar.panel === "calendar"
+            swells: true
+            sourceComponent: Calendar {
+                width: implicitWidth
+                height: implicitHeight
+                enabled: bar.calendarOpen
+                reveal: bar.morph
+                fontFamily: bar.fontFamily
+                now: bar.currentTime
+                store: calendarStore
+                onDismissed: bar.calendarOpen = false
+            }
         }
 
         // The editor lays itself out in the panel's gliding size, so the picture
         // follows it when the panel grows, and shrinks away into the pill.
-        ScreenshotEditor {
-            id: shot
-            width: shape.panelWidth
-            height: shape.panelHeight
-            anchors.horizontalCenter: parent.horizontalCenter
-            transformOrigin: Item.Top
-            scale: 0.9 + 0.1 * bar.morph
-            opacity: shape.contentShown * shotMix.value
-            visible: bar.morph > 0.001 && shotMix.value > 0.001
-            enabled: bar.shotOpen
-            reveal: bar.morph
-            fontFamily: bar.fontFamily
-            // The screen reports a rounded-up scale (2 for 1.5); Hyprland knows the real one.
-            pixelRatio: Hyprland.monitorFor(bar.screen)?.scale ?? 1
-            maxWidth: Math.min(bar.width - 96, 2200)
-            maxHeight: Math.round((bar.screen ? bar.screen.height : 1440) * 0.86)
-            onDismissed: bar.shotOpen = false
-            onExporting: kind => bar.shotExporting(kind)
-            onExported: (ok, path) => bar.shotExported(ok, path)
+        PanelSlot {
+            id: shotSlot
+            chosen: bar.panel === "shot"
+            swells: true
+            busy: bar.shotInUse
+            sourceComponent: ScreenshotEditor {
+                width: shape.panelWidth
+                height: shape.panelHeight
+                enabled: bar.shotOpen
+                reveal: bar.morph
+                fontFamily: bar.fontFamily
+                // The screen reports a rounded-up scale (2 for 1.5); Hyprland knows the real one.
+                pixelRatio: Hyprland.monitorFor(bar.screen)?.scale ?? 1
+                maxWidth: Math.min(bar.width - 96, 2200)
+                maxHeight: bar.shotHeight
+                onDismissed: bar.shotOpen = false
+                onExporting: kind => bar.shotExporting(kind)
+                onExported: (ok, path) => bar.shotExported(ok, path)
+            }
         }
 
-        ShotDone {
-            id: shotDone
-            anchors.horizontalCenter: parent.horizontalCenter
-            width: implicitWidth
-            height: implicitHeight
-            opacity: shape.contentShown * shotDoneMix.value
-            visible: bar.morph > 0.001 && shotDoneMix.value > 0.001
-            enabled: bar.shotDoneOpen
-            fontFamily: bar.fontFamily
-            onClicked: bar.closeShotDone()
+        PanelSlot {
+            id: shotDoneSlot
+            chosen: bar.panel === "shotdone"
+            busy: bar.shotDoneOpen
+            sourceComponent: ShotDone {
+                width: implicitWidth
+                height: implicitHeight
+                enabled: bar.shotDoneOpen
+                fontFamily: bar.fontFamily
+                onClicked: bar.closeShotDone()
+            }
+        }
+
+        PanelSlot {
+            id: audioSlot
+            chosen: bar.panel === "audio"
+            swells: true
+            sourceComponent: AudioPanel {
+                width: implicitWidth
+                height: implicitHeight
+                enabled: bar.controlOpen === "audio"
+                reveal: bar.morph
+                levels: bar.audioLevels
+                loudness: bar.loudness
+                onDismissed: bar.controlOpen = ""
+            }
+        }
+
+        PanelSlot {
+            id: networkSlot
+            chosen: bar.panel === "network"
+            swells: true
+            sourceComponent: NetworkPanel {
+                width: implicitWidth
+                height: implicitHeight
+                enabled: bar.controlOpen === "network"
+                reveal: bar.morph
+                onDismissed: bar.controlOpen = ""
+            }
+        }
+
+        PanelSlot {
+            id: performanceSlot
+            chosen: bar.panel === "performance"
+            swells: true
+            sourceComponent: PerformancePanel {
+                width: implicitWidth
+                height: implicitHeight
+                enabled: bar.controlOpen === "performance"
+                reveal: bar.morph
+                stats: bar.readings
+                gaming: bar.gaming
+                onGameMode: on => bar.setGaming(on, true)
+                onDismissed: bar.controlOpen = ""
+            }
+        }
+
+        PanelSlot {
+            id: previousSlot
+            chosen: bar.panel === "previous"
+            swells: true
+            sourceComponent: PreviousPanel {
+                width: implicitWidth
+                height: implicitHeight
+                enabled: bar.controlOpen === "previous"
+                reveal: bar.morph
+                onDismissed: bar.controlOpen = ""
+            }
         }
 
         // Status bar contents, kept at full width and dissolved as the shape closes in
@@ -1423,7 +1580,7 @@ PanelWindow {
             Item {
                 id: clock
                 readonly property bool hovered: clockMouse.containsMouse
-                readonly property string hint: "Calendar"
+                readonly property string hint: Lang.t("Calendar")
                 Hint { item: clock }
                 scale: hovered ? 1.06 : 1
                 Behavior on scale { NumberAnimation { duration: 220; easing.type: Easing.OutBack; easing.overshoot: 3 } }
@@ -1480,7 +1637,7 @@ PanelWindow {
                         }
                         ClockText { text: Qt.formatDateTime(currentTime, "mm") + (clockRow.day24 ? "" : currentTime.getHours() < 12 ? " AM" : " PM") }
                     }
-                    ClockText { text: Qt.formatDateTime(currentTime, "ddd d MMM") }
+                    ClockText { text: Lang.date(currentTime, "ddd d MMM") }
                 }
 
                 MouseArea {
@@ -1532,7 +1689,7 @@ PanelWindow {
                 Item {
                     id: logoItem
                     readonly property bool hovered: logoMouse.containsMouse
-                    readonly property string hint: "Menu"
+                    readonly property string hint: Lang.t("Menu")
                     Hint { item: logoItem }
                     implicitWidth: 18
                     implicitHeight: 18
@@ -1605,6 +1762,7 @@ PanelWindow {
                     shown: ShellConfig.statMemory && bar.width > 1100
                     StatPill {
                         id: ramPill
+                        onClicked: bar.toggleControl("performance")
                         text: "RAM " + stats.memory + "%"
                         hint: stats.memoryUsed.toFixed(1) + " / " + stats.memoryTotal.toFixed(1) + " GiB"
                         color: Theme.colors.ramPill ?? Theme.colors.skyBlue
@@ -1617,8 +1775,9 @@ PanelWindow {
                     shown: ShellConfig.statCpu && bar.width > 1200
                     StatPill {
                         id: cpuPill
+                        onClicked: bar.toggleControl("performance")
                         text: "CPU " + stats.cpu + "%"
-                        hint: "Processor load"
+                        hint: Lang.t("Processor load")
                         color: stats.cpu > 80 ? Theme.colors.critRed : stats.cpu > 50 ? Theme.colors.warnYellow : Theme.colors.pillTeal
                         glow: stats.cpu > 80 ? Theme.colors.critRed : stats.cpu > 50 ? Theme.colors.warnYellow : Theme.colors.goodGreen
                         Hint { item: cpuPill }
@@ -1629,8 +1788,9 @@ PanelWindow {
                     shown: ShellConfig.statTemp && stats.hasTemp && bar.width > (batteryPart.shown ? 1480 : 1320)
                     StatPill {
                         id: tempPill
+                        onClicked: bar.toggleControl("performance")
                         text: stats.temperature + "°C"
-                        hint: "CPU temperature"
+                        hint: Lang.t("CPU temperature")
                         color: stats.temperature > 80 ? Theme.colors.critRed : stats.temperature > 70 ? Theme.colors.warnYellow : Theme.colors.pillTeal
                         glow: stats.temperature > 80 ? Theme.colors.critRed : stats.temperature > 70 ? Theme.colors.warnYellow : Theme.colors.goodGreen
                         Hint { item: tempPill }
@@ -1658,7 +1818,7 @@ PanelWindow {
                         level: batteryPart.sample ? Math.round(batteryPart.sampleLevel) : stats.battery
                         charging: !batteryPart.sample && stats.charging
                         lively: batteryPart.sample === "drain"
-                        hint: "Battery" + (batteryPart.sample || !stats.batteryState || stats.batteryState === "Unknown" ? "" : ", " + stats.batteryState.toLowerCase())
+                        hint: Lang.t("Battery") + (batteryPart.sample || !stats.batteryState || stats.batteryState === "Unknown" ? "" : ", " + Lang.lower(Lang.t(stats.batteryState)))
                         Hint { item: batteryPill }
                     }
                     Divider { anchors.verticalCenter: parent.verticalCenter }
@@ -1699,7 +1859,8 @@ PanelWindow {
                         bar.adjust(volumeWave)
                         bar.nudgeVolume(steps)
                     }
-                    onClicked: {
+                    onClicked: bar.toggleControl("audio")
+                    onMuteClicked: {
                         bar.adjust(volumeWave)
                         bar.toggleMute()
                     }
@@ -1709,11 +1870,25 @@ PanelWindow {
 
                 Divider {}
 
+                // The network. In a file of its own: a Quickshell without Networking only misses the icon
+                Loader {
+                    Layout.alignment: Qt.AlignVCenter
+                    Layout.rightMargin: visible ? 4 : -6
+                    visible: item?.there ?? false
+                    source: "WifiIcon.qml"
+                    onLoaded: {
+                        wifiHint.item = item
+                        item.clicked.connect(() => bar.toggleControl("network"))
+                        item.rightClicked.connect(() => bar.toggleControl("network"))
+                    }
+                    Hint { id: wifiHint; item: micIcon }
+                }
+
                 // Microphone indicator (click toggles mute)
                 StatusIcon {
                     id: micIcon
                     Layout.alignment: Qt.AlignVCenter
-                    hint: micMuted ? "Mic muted" : "Mic on"
+                    hint: micMuted ? Lang.t("Mic muted") : Lang.t("Mic on")
                     Hint { item: micIcon }
                     icon: micMuted ? "\uF131" : "\uF130"
                     tint: micMuted ? Theme.colors.critRed : Theme.colors.goodGreen
@@ -1727,7 +1902,7 @@ PanelWindow {
                 StatusIcon {
                     id: bellIcon
                     Layout.alignment: Qt.AlignVCenter
-                    hint: bar.dnd ? "Do not disturb" : "Notifications"
+                    hint: bar.dnd ? Lang.t("Do not disturb") : Lang.t("Notifications")
                     Hint { item: bellIcon }
                     Layout.leftMargin: 4
                     Layout.rightMargin: 4

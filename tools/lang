@@ -1,0 +1,47 @@
+#!/usr/bin/env python3
+"""The translations in i18n, against what the code says.
+
+    tools/lang          what is missing or no longer used, per language; fails when something is
+    tools/lang list     every English text, one per line
+"""
+import json
+from pathlib import Path
+import re
+import sys
+
+ROOT = Path(__file__).resolve().parent.parent
+TEXT = r'"((?:[^"\\]|\\.)*)"'
+# what scripts say, shown with Lang.said(); %1 stands for a name or a number
+SCRIPTS = (ROOT / "i18n/scripts.txt").read_text().splitlines()
+
+
+def used():
+    out = {}
+    for path in sorted(ROOT.glob("*.qml")):
+        for found in re.findall(r"Lang\.t\(" + TEXT, path.read_text()):
+            out[json.loads(f'"{found}"').strip()] = path.name
+    for found in re.findall(r'^\s*(?:panel|window|media|add)\("\w+", "[^"]+", "([^"]+)"', (ROOT / "hypr/gentoolarp-shell.lua").read_text(), re.M):
+        out.setdefault(found, "gentoolarp-shell.lua")
+    for line in SCRIPTS:
+        if line.strip():
+            out.setdefault(line.strip(), "scripts")
+    return out
+
+
+def main():
+    texts, bad = used(), False
+    if sys.argv[1:] == ["list"]:
+        print("\n".join(texts))
+        return
+    for path in sorted((ROOT / "i18n").glob("*.json")):
+        have = json.loads(path.read_text())
+        have.pop("@search", None)      # words for the wallpaper search
+        for what, some in (("missing", texts.keys() - have.keys()), ("unused", have.keys() - texts.keys()),
+                           ("other %n", {k for k in have if sorted(re.findall(r"%\d", k)) != sorted(re.findall(r"%\d", have[k]))})):
+            for text in sorted(some):
+                bad = True
+                print(f"{path.stem} {what}: {text}")
+    sys.exit(bad)
+
+
+main()

@@ -29,6 +29,7 @@ TrayGlyph 1.0 TrayGlyph.qml
 SystemMenu 1.0 SystemMenu.qml
 SystemInfo 1.0 SystemInfo.qml
 singleton SettingsUi 1.0 SettingsUi.qml
+singleton Lang 1.0 Lang.qml
 singleton ShellConfig 1.0 ShellConfig.qml
 singleton Hypr 1.0 Hypr.qml
 singleton Distro 1.0 Distro.qml
@@ -46,3 +47,12 @@ WallpaperPicker 1.0 WallpaperPicker.qml
 ColorWheel 1.0 ColorWheel.qml
 ValueBox 1.0 ValueBox.qml
 PercentLine 1.0 PercentLine.qml
+PolkitPrompt 1.0 PolkitPrompt.qml
+Glow 1.0 Glow.qml
+Level 1.0 Level.qml
+PanelButton 1.0 PanelButton.qml
+AudioPanel 1.0 AudioPanel.qml
+NetworkPanel 1.0 NetworkPanel.qml
+WifiIcon 1.0 WifiIcon.qml
+PerformancePanel 1.0 PerformancePanel.qml
+PreviousPanel 1.0 PreviousPanel.qml

@@ -35,16 +35,16 @@ Item {
 
     // name, the colours in the file it sets, and what it is made of while unset
     readonly property var parts: [
-        { id: "accent", label: "Accent", keys: ["barAccent", "glowPurple"] },
-        { id: "bar", label: "Bar", keys: ["barBackground"], or: "barAccent" },
-        { id: "text", label: "Text", keys: ["textPrimary", "fg"] },
-        { id: "pills", label: "Pills", keys: ["pillTeal", "ramPill", "skyBlue"] },
-        { id: "ink", label: "Text on pills", keys: ["darkText"] },
-        { id: "glow", label: "Icons & glow", keys: ["goodGreen", "ramGlow"] },
-        { id: "panel", label: "Windows", keys: ["bgDark"] },
-        { id: "edge", label: "Window border", keys: ["hyprBorderActive"], edge: true },
-        { id: "warn", label: "Warning", keys: ["warnYellow", "yellow"] },
-        { id: "crit", label: "Critical", keys: ["critRed", "red"] }
+        { id: "accent", label: Lang.t("Accent"), keys: ["barAccent", "glowPurple"] },
+        { id: "bar", label: Lang.t("Bar"), keys: ["barBackground"], or: "barAccent" },
+        { id: "text", label: Lang.t("Text"), keys: ["textPrimary", "fg"] },
+        { id: "pills", label: Lang.t("Pills"), keys: ["pillTeal", "ramPill", "skyBlue"] },
+        { id: "ink", label: Lang.t("Text on pills"), keys: ["darkText"] },
+        { id: "glow", label: Lang.t("Icons & glow"), keys: ["goodGreen", "ramGlow"] },
+        { id: "panel", label: Lang.t("Windows"), keys: ["bgDark"] },
+        { id: "edge", label: Lang.t("Window border"), keys: ["hyprBorderActive"], edge: true },
+        { id: "warn", label: Lang.t("Warning"), keys: ["warnYellow", "yellow"] },
+        { id: "crit", label: Lang.t("Critical"), keys: ["critRed", "red"] }
     ]
     function hexOf(p) { const v = String(draft?.[p.keys[0]] ?? draft?.[p.or ?? ""] ?? "#888888"); return (p.edge ? v.replace(/^rgba\(/, "") : v.replace("#", "")).slice(0, 6) }
     function put(p, hex) {
@@ -109,8 +109,8 @@ Item {
         stdout: StdioCollector {
             onStreamFinished: {
                 var r
-                try { r = JSON.parse(text) } catch (e) { r = { error: "Didn't work" } }
-                if (r.error) { studio.problem = r.error; return }
+                try { r = JSON.parse(text) } catch (e) { r = { error: Lang.t("Didn't work") } }
+                if (r.error) { studio.problem = Lang.said(r.error); return }
                 const then = job.then
                 Qt.callLater(() => then(r))
             }
@@ -347,7 +347,7 @@ Item {
                             anchors.centerIn: parent
                             spacing: 6
                             Glyph { anchors.horizontalCenter: parent.horizontalCenter; text: studio.ui.g(0xF0415); font.pixelSize: 30; color: studio.ui.accent }
-                            Word { anchors.horizontalCenter: parent.horizontalCenter; text: "Your own"; font.weight: Font.DemiBold }
+                            Word { anchors.horizontalCenter: parent.horizontalCenter; text: Lang.t("Your own"); font.weight: Font.DemiBold }
                         }
                         MouseArea { id: pm; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: studio.look() }
                     }
@@ -367,7 +367,7 @@ Item {
                 width: parent.width
                 height: 36
                 Knob { id: up; glyph: 0xF0141; onClicked: studio.mode = "grid"; anchors.verticalCenter: parent.verticalCenter }
-                Word { x: 46; anchors.verticalCenter: parent.verticalCenter; text: "Choose a picture or video"; font.pixelSize: 15; font.weight: Font.DemiBold }
+                Word { x: 46; anchors.verticalCenter: parent.verticalCenter; text: Lang.t("Choose a picture or video"); font.pixelSize: 15; font.weight: Font.DemiBold }
             }
             Row {
                 spacing: 6
@@ -428,7 +428,7 @@ Item {
                         onClicked: file.dir ? studio.look(studio.folder.path + "/" + file.modelData.folder) : studio.add(file.modelData.path)
                     }
                 }
-                Word { anchors.centerIn: parent; visible: files.count === 0; text: "Nothing here"; color: studio.ui.faint }
+                Word { anchors.centerIn: parent; visible: files.count === 0; text: Lang.t("Nothing here"); color: studio.ui.faint }
                 Rectangle {
                     anchors.fill: parent
                     visible: opacity > 0.01
@@ -436,7 +436,7 @@ Item {
                     color: studio.ui.a(studio.ui.room, 0.7)
                     radius: 14
                     Behavior on opacity { NumberAnimation { duration: 150 } }
-                    Word { anchors.centerIn: parent; text: "Picking the colours"; font.weight: Font.DemiBold }
+                    Word { anchors.centerIn: parent; text: Lang.t("Picking the colours"); font.weight: Font.DemiBold }
                 }
             }
             Word { visible: !!studio.problem; width: parent.width; wrapMode: Text.Wrap; text: studio.problem; font.pixelSize: 13; color: studio.ui.warn }
@@ -473,11 +473,11 @@ Item {
                     anchors.right: parent.right
                     anchors.verticalCenter: parent.verticalCenter
                     spacing: 6
-                    Knob { text: "Undo"; visible: studio.dirty; onClicked: studio.undo() }
-                    Knob { text: studio.dirty ? "Save" : "Done"; primary: true; enabled: !studio.working && !studio.busy; onClicked: studio.dirty ? studio.save() : studio.close() }
+                    Knob { text: Lang.t("Undo"); visible: studio.dirty; onClicked: studio.undo() }
+                    Knob { text: studio.dirty ? Lang.t("Save") : Lang.t("Done"); primary: true; enabled: !studio.working && !studio.busy; onClicked: studio.dirty ? studio.save() : studio.close() }
                 }
             }
-            Head { text: studio.accents.length ? "Match the wallpaper" : "Whole theme"; topPadding: 2 }
+            Head { text: studio.accents.length ? Lang.t("Match the wallpaper") : Lang.t("Whole theme"); topPadding: 2 }
             Row {
                 spacing: 10
                 Repeater {
@@ -500,9 +500,9 @@ Item {
                     }
                 }
                 // from whatever the accent is now
-                Knob { anchors.verticalCenter: parent.verticalCenter; glyph: 0xF0068; text: "From accent"; onClicked: studio.around(studio.hexOf(studio.parts[0])) }
+                Knob { anchors.verticalCenter: parent.verticalCenter; glyph: 0xF0068; text: Lang.t("From accent"); onClicked: studio.around(studio.hexOf(studio.parts[0])) }
             }
-            Head { text: "One by one"; topPadding: 4 }
+            Head { text: Lang.t("One by one"); topPadding: 4 }
             Flow {
                 width: parent.width
                 spacing: 7
@@ -546,8 +546,8 @@ Item {
                     onPicked: h => { if (ep.chosen) studio.put(ep.chosen, h) }
                 }
             }
-            Amount { label: "Bar opacity"; key: "barBackgroundOpacity"; usual: 0.4 }
-            Amount { label: "Pill glow"; key: "barGlowOpacity"; usual: 0.6 }
+            Amount { label: Lang.t("Bar opacity"); key: "barBackgroundOpacity"; usual: 0.4 }
+            Amount { label: Lang.t("Pill glow"); key: "barGlowOpacity"; usual: 0.6 }
             Word { visible: !!studio.problem; width: parent.width; wrapMode: Text.Wrap; text: studio.problem; font.pixelSize: 13; color: studio.ui.warn }
         }
     }

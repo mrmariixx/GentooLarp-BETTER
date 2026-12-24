@@ -310,7 +310,7 @@ Item {
 
             Text {
                 width: parent.width
-                text: island.media.active ? island.media.title : "Nothing playing"
+                text: island.media.active ? island.media.title : Lang.t("Nothing playing")
                 textFormat: Text.PlainText
                 color: island.textColor
                 opacity: island.media.active ? 1 : 0.6
@@ -420,7 +420,7 @@ Item {
         Spring { id: press; target: area.pressed ? 0.82 : area.containsMouse ? 1.12 : 1; omega: 30; zeta: 0.5; value: 1 }
 
         // Soft accent halo
-        Rectangle {
+        Glow {
             anchors.centerIn: parent
             width: parent.width + 10
             height: width
@@ -428,12 +428,7 @@ Item {
             color: island.accent
             opacity: button.glow * (area.containsMouse ? 1.6 : 1)
             Behavior on opacity { NumberAnimation { duration: 150 } }
-            layer.enabled: true
-            layer.effect: MultiEffect {
-                blurEnabled: true
-                blur: 1.0
-                blurMax: 24
-            }
+            soft: 24
         }
         Rectangle {
             anchors.fill: parent

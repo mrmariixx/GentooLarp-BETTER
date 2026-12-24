@@ -26,6 +26,7 @@ QtObject {
     }
     readonly property color warn: Qt.hsla(0.11, 0.85, 0.62, 1)
 
+
     function alpha(c, a) { return Qt.rgba(c.r, c.g, c.b, a) }
     function mix(a, b, t) { return Qt.rgba(a.r + (b.r - a.r) * t, a.g + (b.g - a.g) * t, a.b + (b.b - a.b) * t, a.a + (b.a - a.a) * t) }
     function clamp01(x) { return Math.max(0, Math.min(1, x)) }

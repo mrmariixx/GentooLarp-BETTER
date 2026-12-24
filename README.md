@@ -25,12 +25,26 @@ below and my own Hyprland dotfiles on top.
   command brings Raye's desktop back
 - **Wallpaper picker** on `Super+W`: every wallpaper at once, filtered by colour, live ones or favourites. The
   whole shell takes the colours of the one you choose
+- **Search in the wallpaper picker**: just type. It knows names, colours and ordinary words in your language, and
+  forgives typing mistakes
+- **Volume panel**: click the speaker on the bar for the level, the outputs and inputs, and every app that plays
+- **Wi-Fi panel**: click the Wi-Fi sign to see the networks around you and connect
+- **Performance center**: what the computer and the shell use, the power profile, and switches for blur,
+  animations and the live wallpaper
+- **Your earlier settings**: the shell finds the Hyprland settings you had before and asks whether to keep them.
+  You can change your mind later: logo > Earlier settings
+- **Your language**: English, Italian, Spanish, French, German or Portuguese, chosen in the setup wizard
 - **Paint**, a new transition between wallpapers
 - The setup wizard notices other Quickshell desktops that are running and would get in the way
 - Volume and brightness keys work on the lock screen
 
 **Lighter**
 
+- The bar takes about 80 MB instead of 135 (it used to need a second program for password prompts), and 1% of a
+  core instead of 12% on a charging laptop where nothing plays. With sound it is 9% instead of 23%. Measured on
+  one 1440p screen; yours will differ
+- Panels are only loaded when you open them, and leave again 15 seconds after you close them
+- A live wallpaper that is switched off is a picture, without the video player: about 65 MB instead of 110
 - Live wallpapers made for bigger screens than yours are scaled down once, in the background, so there is less
   to decode every time
 - The bar doesn't redraw for a silent or unchanged audio wave, and `cava` sleeps when nothing plays
@@ -117,7 +131,8 @@ read the keyboard and mouse directly.
 | Super+L | Lock |
 | Super+Return | Terminal |
 | Super+B, Super+E | Browser, files |
-| Super+N, Super+V | Network, volume |
+| Super+N, Super+V | Wi-Fi, volume |
+| Super+A | Performance center |
 | Super+Q, Super+Escape | Close window |
 | Super+F | Fullscreen |
 | Super+Up, Super+Down | Maximize, back to normal |

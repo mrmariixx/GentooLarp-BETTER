@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Effects
 import QtMultimedia
 import Quickshell.Widgets
 
@@ -70,7 +69,7 @@ Item {
     Text {
         anchors.centerIn: parent
         visible: carousel.count === 0
-        text: "No themes in ~/.config/themes"
+        text: Lang.t("No themes in ~/.config/themes")
         color: Theme.colors.textPrimary ?? "#ffffff"
         opacity: 0.6
         font.pixelSize: 13
@@ -118,7 +117,7 @@ Item {
                      * (carousel.wraps ? Math.max(0, Math.min(1, (carousel.count / 2 - distance) * 2)) : 1)
             visible: opacity > 0
 
-            Rectangle {
+            Glow {
                 anchors.centerIn: parent
                 width: parent.width + 10
                 height: parent.height + 10
@@ -126,12 +125,7 @@ Item {
                 color: card.accent
                 opacity: 0.55 * card.nearness
                 visible: opacity > 0.01
-                layer.enabled: true
-                layer.effect: MultiEffect {
-                    blurEnabled: true
-                    blur: 1.0
-                    blurMax: 32
-                }
+                soft: 32
             }
 
             ClippingRectangle {

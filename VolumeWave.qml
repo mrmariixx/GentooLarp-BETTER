@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Effects
 
 // Speaker with a live wave of the desktop audio; the dots melt into one line when it's quiet.
 // While the volume is changed from here, the wave becomes a line filled to the level.
@@ -13,10 +12,11 @@ Item {
     property bool adjusting: false   // the volume is being changed on the bar: show the level
 
     readonly property bool hovered: hover.hovered
-    readonly property string hint: muted ? "Muted" : volume + "%"
+    readonly property string hint: muted ? Lang.t("Muted") : volume + "%"
 
     signal scrolled(int steps)
-    signal clicked()        // the speaker: mute
+    signal clicked()        // the speaker: the audio panel
+    signal muteClicked()    // the speaker with another button: mute
     signal opened()         // the wave: open the media island
 
     // under the pointer it swells, like the logo
@@ -64,7 +64,7 @@ Item {
     implicitHeight: 20
 
     // Glow that swells with the sound
-    Rectangle {
+    Glow {
         anchors.centerIn: line
         width: line.width + 14
         height: 22
@@ -72,12 +72,7 @@ Item {
         color: wave.tint
         opacity: wave.muted ? 0.5 : 0.22 + 0.55 * Math.min(1, wave.loudness * 1.6)
         Behavior on color { ColorAnimation { duration: 200 } }
-        layer.enabled: true
-        layer.effect: MultiEffect {
-            blurEnabled: true
-            blur: 1.0
-            blurMax: 22
-        }
+        soft: 22
     }
 
     VolumeIcon {
@@ -171,8 +166,11 @@ Item {
         anchors.margins: -6
         cursorShape: Qt.PointingHandCursor
         // Left of the wave is the speaker (the area reaches 6px past the item)
+        acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
         onClicked: mouse => {
-            if (mouse.x - 6 < strip.x - 2) {
+            if (mouse.button !== Qt.LeftButton) {
+                wave.muteClicked()
+            } else if (mouse.x - 6 < strip.x - 2) {
                 wave.clicked()
             } else {
                 wave.popOnReturn = true

@@ -20,10 +20,12 @@ Item {
 
     signal systemInfo()
     signal appMenu()
+    signal performance()
+    signal previous()
 
     readonly property Item panel: card       // for the bar's input mask
     readonly property real shown: openness.value
-    readonly property real maxHeight: topY + 380
+    readonly property real maxHeight: topY + 460
 
     readonly property color textColor: Theme.colors.textPrimary ?? "#ffffff"
     readonly property color textDim: Qt.alpha(textColor, 0.62)
@@ -39,15 +41,18 @@ Item {
 
     // Rows in keyboard order; the power ones only count while expanded.
     readonly property var actions: [
-        { id: "info",     label: "System info",    glyph: String.fromCodePoint(0xF02FD) },
-        { id: "apps",     label: "App menu",       glyph: String.fromCodePoint(0xF003B) },
-        { id: "settings", label: "Settings",       glyph: String.fromCodePoint(0xF0493) },
-        { id: "power",    label: "Shut down…",     glyph: String.fromCodePoint(0xF0425) },
-        { id: "poweroff", label: "Power off",      glyph: String.fromCodePoint(0xF0425), confirm: "Power off?" },
-        { id: "reboot",   label: "Restart",        glyph: String.fromCodePoint(0xF0709), confirm: "Restart?" },
-        { id: "logout",   label: "Log out",        glyph: String.fromCodePoint(0xF0343), confirm: "Log out?" }
+        { id: "info",     label: Lang.t("System info"),    glyph: String.fromCodePoint(0xF02FD) },
+        { id: "apps",     label: Lang.t("App menu"),       glyph: String.fromCodePoint(0xF003B) },
+        { id: "performance", label: Lang.t("Performance"),  glyph: String.fromCodePoint(0xF04C5) },
+        { id: "previous", label: Lang.t("Earlier settings"), glyph: String.fromCodePoint(0xF02DA) },
+        { id: "settings", label: Lang.t("Settings"),       glyph: String.fromCodePoint(0xF0493) },
+        { id: "power",    label: Lang.t("Shut down…"),     glyph: String.fromCodePoint(0xF0425) },
+        { id: "poweroff", label: Lang.t("Power off"),      glyph: String.fromCodePoint(0xF0425), confirm: Lang.t("Power off?") },
+        { id: "reboot",   label: Lang.t("Restart"),        glyph: String.fromCodePoint(0xF0709), confirm: Lang.t("Restart?") },
+        { id: "logout",   label: Lang.t("Log out"),        glyph: String.fromCodePoint(0xF0343), confirm: Lang.t("Log out?") }
     ]
-    readonly property int navCount: expanded ? actions.length : 4
+    readonly property int powerRow: 5        // "Shut down…"; what comes after it is folded into it
+    readonly property int navCount: expanded ? actions.length : powerRow + 1
 
     function toggle(x) {
         if (opened) close()
@@ -75,17 +80,19 @@ Item {
     function setExpanded(on) {
         expanded = on
         armed = ""
-        if (!on && cursor > 3) cursor = 3
+        if (!on && cursor > powerRow) cursor = powerRow
     }
 
     function run(command) { Quickshell.execDetached(command) }
 
     function activate(i) {
         const a = actions[i]
-        if (!a || (i > 3 && !expanded)) return
+        if (!a || (i > powerRow && !expanded)) return
         switch (a.id) {
         case "info": close(); systemInfo(); return
         case "apps": close(); appMenu(); return
+        case "performance": close(); performance(); return
+        case "previous": close(); previous(); return
         case "settings": close(); openSettings(); return
         case "power": setExpanded(!expanded); return
         }
@@ -130,7 +137,7 @@ Item {
     FontMetrics { id: metrics; font.family: menu.uiFont; font.pixelSize: 14 }
     readonly property real menuWidth: {
         var widest = 0
-        for (const a of actions) widest = Math.max(widest, metrics.advanceWidth(a.confirm ?? a.label) + (actions.indexOf(a) > 3 ? 14 : 0))
+        for (const a of actions) widest = Math.max(widest, metrics.advanceWidth(a.confirm ?? a.label) + (actions.indexOf(a) > powerRow ? 14 : 0))
         return Math.round(Math.max(230, Math.min(340, widest + 80)))
     }
 
@@ -150,15 +157,15 @@ Item {
             case Qt.Key_Up: case Qt.Key_K: case Qt.Key_Backtab: menu.move(-1); break
             case Qt.Key_Down: case Qt.Key_J: case Qt.Key_Tab: menu.move(1); break
             case Qt.Key_Right: case Qt.Key_L:
-                if (menu.cursor === 3 && !menu.expanded) {
+                if (menu.cursor === menu.powerRow && !menu.expanded) {
                     menu.setExpanded(true)
-                    menu.cursor = 4
+                    menu.cursor = menu.powerRow + 1
                 }
                 break
             case Qt.Key_Left: case Qt.Key_H:
-                if (menu.expanded && menu.cursor >= 3) {
+                if (menu.expanded && menu.cursor >= menu.powerRow) {
                     menu.setExpanded(false)
-                    menu.cursor = 3
+                    menu.cursor = menu.powerRow
                 }
                 break
             case Qt.Key_Return: case Qt.Key_Enter: case Qt.Key_Space:
@@ -202,6 +209,8 @@ Item {
             Row_ { index: 0 }
             Row_ { index: 1 }
             Row_ { index: 2 }
+            Row_ { index: 3 }
+            Row_ { index: 4 }
             Item {
                 width: parent.width
                 height: 9
@@ -212,7 +221,7 @@ Item {
                     color: menu.lineColor
                 }
             }
-            Row_ { index: 3 }
+            Row_ { index: 5 }
 
             // The power rows: the box grows with the spring and they drop in one by one
             Item {
@@ -225,9 +234,9 @@ Item {
                 Column {
                     id: subCol
                     width: parent.width
-                    Row_ { index: 4; indent: 14 }
-                    Row_ { index: 5; indent: 14 }
                     Row_ { index: 6; indent: 14 }
+                    Row_ { index: 7; indent: 14 }
+                    Row_ { index: 8; indent: 14 }
                 }
             }
         }
@@ -242,7 +251,7 @@ Item {
         readonly property bool isArmed: menu.armed === action.id
         readonly property bool isPower: action.id === "power"
         // Staggered drop-in of the power rows as the box opens
-        readonly property real step: index > 3 ? Math.max(0, Math.min(1, reveal.value * 1.6 - (index - 4) * 0.16)) : 1
+        readonly property real step: index > menu.powerRow ? Math.max(0, Math.min(1, reveal.value * 1.6 - (index - menu.powerRow - 1) * 0.16)) : 1
 
         width: parent ? parent.width : 0
         height: 38
