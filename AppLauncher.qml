@@ -48,11 +48,19 @@ Item {
 
     // Qt keeps the last hundred icons it looked up, each with the full size picture from its
     // file (15 MB and more). Asking for a hundred that don't exist pushes them out; the grid
-    // has its own small ones by then.
+    // has its own small ones by then. A miss searches every theme folder, which takes milliseconds:
+    // one at a time, or the whole shell stands still for seconds. No dashes in the name either, Qt
+    // would search again for each shorter one.
     Timer {
         id: tidy
-        interval: 1500
-        onTriggered: { for (var i = 0; i < 110; i++) Quickshell.iconPath("no-such-icon-" + i, true) }
+        property int asked: 0
+        function begin() { asked = 0; interval = 1500; restart() }
+        repeat: true
+        onTriggered: {
+            interval = 50
+            Quickshell.iconPath("nosuchicon" + asked, true)
+            if (++asked >= 110) stop()
+        }
     }
 
     // Launch counts, so the apps you actually use float to the top.
@@ -354,7 +362,7 @@ Item {
                             visible: cell.iconSource !== ""
                             source: cell.iconSource
                             asynchronous: true
-                            onStatusChanged: if (status === Image.Ready) tidy.restart()
+                            onStatusChanged: if (status === Image.Ready) tidy.begin()
                         }
                         // No icon in the theme: a lettered disc instead
                         Rectangle {
