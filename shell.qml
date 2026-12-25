@@ -37,9 +37,9 @@ PanelWindow {
         id: reopen
         interval: 400
         onTriggered: {
-            if (bar.backingWindowVisible || !Quickshell.screens.length || bar.gaming) return
+            if (bar.backingWindowVisible || !Quickshell.screens.length || bar.away) return
             bar.visible = false
-            bar.visible = Qt.binding(() => !bar.gaming || bar.panelShown)
+            bar.visible = Qt.binding(() => !bar.away || bar.panelShown)
         }
     }
 
@@ -63,12 +63,19 @@ PanelWindow {
     implicitHeight: Math.max(Math.min(820, (screen ? screen.height : 1080) - 40), trayPopup.maxHeight, shotRoom) + 28
     property real shotRoom: 0
     readonly property real shotHeight: Math.round((screen ? screen.height : 1440) * 0.86)
-    exclusiveZone: gaming ? 0 : barHeight
-    // Game mode: no bar and nothing to draw, until a panel or a notification drops in from the
-    // top, over a fullscreen game too. In between there is no surface that could cost frames.
+    exclusiveZone: away ? 0 : barHeight
+    // Game mode: the bar stays on the desktop. Behind a fullscreen game it goes away, with nothing to
+    // draw, until a panel or a notification drops in from the top, over the game. In between there is
+    // no surface that could cost frames.
     property bool gaming: false
-    visible: !gaming || panelShown
-    WlrLayershell.layer: gaming ? WlrLayer.Overlay : WlrLayer.Top
+    // Settled only while no panel is open: one takes the keyboard, and the game no longer counts as active then.
+    property bool away: false
+    readonly property bool awayWanted: gaming && covered
+    function settleAway() { if (!panelShown) away = awayWanted }
+    onAwayWantedChanged: Qt.callLater(settleAway)     // later: hiding the bar takes its screen away, which `covered` asks for
+    onPanelShownChanged: Qt.callLater(settleAway)
+    visible: !away || panelShown
+    WlrLayershell.layer: away ? WlrLayer.Overlay : WlrLayer.Top
     function setGaming(on, whole) {
         if (gaming === on) return
         if (on) { trayPopup.close(); sysMenu.close() }
@@ -419,8 +426,8 @@ PanelWindow {
             sysMenu.close()
             return
         }
-        // from a script: it hangs from the bar, so not in game mode, and not next to an open panel
-        if (gaming || themeBusy || shotOpen) return
+        // from a script: it hangs from the bar, so not over a game, and not next to an open panel
+        if (away || themeBusy || shotOpen) return
         closePanel()
         trayPopup.close()
         sysMenu.open(logoItem.mapToItem(null, logoItem.width / 2, 0).x)
@@ -1010,7 +1017,7 @@ PanelWindow {
 
     SystemStats {
         id: stats
-        active: ShellConfig.stats && !bar.gaming && !bar.covered || bar.controlOpen === "performance"
+        active: ShellConfig.stats && !bar.away && !bar.covered || bar.controlOpen === "performance"
         interval: bar.controlOpen === "performance" ? 1000 : 2000
     }
 
@@ -1222,10 +1229,10 @@ PanelWindow {
         Timer { id: sweep; interval: 1000; onTriggered: gc() }
 
         // without a bar to grow out of, panels drop in from above
-        width: bar.gaming ? panelWidth : bar.width + (panelWidth - bar.width) * bar.morph
-        height: bar.gaming ? panelHeight : bar.barHeight + (panelHeight - bar.barHeight) * bar.morph
+        width: bar.away ? panelWidth : bar.width + (panelWidth - bar.width) * bar.morph
+        height: bar.away ? panelHeight : bar.barHeight + (panelHeight - bar.barHeight) * bar.morph
         x: (bar.width - width) / 2
-        y: bar.gaming ? -(panelHeight + 12) * (1 - bar.morph) : 0
+        y: bar.away ? -(panelHeight + 12) * (1 - bar.morph) : 0
         focus: true
 
         Keys.enabled: bar.switcherOpen || bar.centerOpen
@@ -1551,7 +1558,7 @@ PanelWindow {
             transformOrigin: Item.Top
             scale: 0.96 + 0.04 * shown
             opacity: shown
-            visible: shown > 0 && !bar.gaming
+            visible: shown > 0 && !bar.away
 
             // A click on empty bar space closes the tray or logo dropdown. Kept at
             // the bottom so the clock, tray and workspace hit areas above it keep

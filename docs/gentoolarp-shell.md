@@ -31,7 +31,7 @@ notification centre, the screenshot editor and so on, then settles back.
 - **Clipboard history** with image previews
 - **Screenshots**: pick a window, a monitor or a region, then crop, blur, draw and save or copy
 - **Themes**: still or live wallpapers that recolour the whole shell, and an editor to make your own from any picture or video
-- **Game mode**: no bar and no effects, while notifications, screenshots and the menus still open on top of the game
+- **Game mode**: no effects, and no bar behind a fullscreen game, while notifications, screenshots and the menus still open on top of the game
 - **Settings** window for the shell and for Hyprland, including a shortcut editor
 - **Lock screen** and **password prompt** (polkit) in _roughly_ the same style
 
@@ -313,7 +313,8 @@ the line in `hyprland.lua` that starts another one, and any that still runs is c
 
 ## Game mode
 
-Super+G hides the bar, stops live wallpapers and turns off blur, shadows, gaps and animations.
+Super+G stops live wallpapers and turns off blur, shadows, gaps and animations. The bar stays on
+the desktop and goes away while a window is fullscreen.
 Notifications, screenshots, the app menu, clipboard, media controls and the volume readout still
 work, over a fullscreen game too; in between, the shell draws nothing. Press it again to go back.
 It lasts through a reload of Hyprland's config. `hypr/gamemode.lua` has what it changes. From
